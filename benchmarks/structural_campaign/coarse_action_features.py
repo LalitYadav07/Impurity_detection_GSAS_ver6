@@ -12,6 +12,7 @@ from . import parent_candidate_contract as C
 from . import coarse_candidate_action_contract as A
 from . import static_candidate_descriptors as D
 from . import invariant_displacement_contract as I
+from .source_rational import parse as _source_q
 
 SCHEMA = 'radar-coarse-action-numeric-features/v2-128-parent-sites'
 PARENT_FEATURE_SCHEMA = 'radar-coarse-parent-fields/v2-128-sites'
@@ -78,8 +79,15 @@ def probe_context(probe_bytes, probe_reference, source_bytes, source_reference, 
     return kind, identity, C.freeze(dict(record=p, reference=pref, source_reference=sref))
 
 
+def _source_point(value):
+    """Keep literal site precision separate from bounded symmetry coefficients."""
+    if not isinstance(value, (list, tuple)) or len(value) != 3:
+        raise ValueError('Exact three-component source position required')
+    return tuple(_source_q(x) % 1 for x in value)
+
+
 def _parent_vector(frame, record, parent_reference):
-    points = [C.mod(C.vec(x)) for x in frame['positions']]
+    points = [_source_point(x) for x in frame['positions']]
     n = len(points)
     if not 1 <= n <= MAX_PARENT_SITES or len(set(points)) != n:
         raise D.UnsupportedDescriptor('Only up to128 distinct-site parents are currently represented')
