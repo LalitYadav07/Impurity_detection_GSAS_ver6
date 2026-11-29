@@ -207,15 +207,18 @@ def test_table_checks_only_visible_metadata_and_clears_unreadable_or_deselected_
     library=SimpleNamespace(document=dict(entries=entries,specification={}),coverage=lambda:dict(counts=counts,total=100))
     monkeypatch.setattr(store.registry,'get',lambda key:library)
     checked=[]
-    def dimensions(library,entry):checked.append(entry['id']);return (2,3)
-    monkeypatch.setattr(preparation_labels,'native_dimensions',dimensions)
+    def details(library,entry):checked.append(entry['id']);return dict(dimensions=(2,3),rendering=None)
+    monkeypatch.setattr(preparation_labels,'native_entry_details',details)
+    def separate_read(*args):pytest.fail('Visible native metadata must use its shared snapshot')
+    monkeypatch.setattr(preparation_labels,'native_dimensions',separate_read)
+    monkeypatch.setattr(preparation_labels,'rendering_description',separate_read)
     s.prep_library='library';application._preparation_table_changed()
     assert checked==list(map(str,range(25))) and s.prep_table_count==100
     assert all(r['coordinates']=='2 native displacement coordinates · 3 lattice coordinates' for r in s.prep_entries)
     checked.clear();s.prep_page=2;application._preparation_table_changed()
     assert checked==list(map(str,range(25,50)))
     def missing(*args):raise FileNotFoundError('Prepared metadata is unavailable')
-    monkeypatch.setattr(preparation_labels,'native_dimensions',missing)
+    monkeypatch.setattr(preparation_labels,'native_entry_details',missing)
     application._preparation_table_changed()
     assert not s.prep_entries and s.prep_table_count==0 and 'unavailable' in s.prep_error
     s.prep_library='';s.prep_entries=[dict(id='stale')];application._preparation_table_changed()

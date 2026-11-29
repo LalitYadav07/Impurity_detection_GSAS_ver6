@@ -425,3 +425,42 @@ def test_actual_examples_receipt_reaches_rendering_ui(monkeypatch,tmp_path):
     assert display['summary']=='Native kernel batching · 4 patterns'
     assert 'Native anchor checks: 1' in display['details']
     assert result['entry_sha256']==digest and seen==[name]
+
+
+def test_shared_native_details_verify_once_and_preserve_public_outputs(tmp_path):
+    from radar_pd_nova.preparation_labels import native_entry_details,rendering_description
+    from gpx_recipe.preparation.structural_rendering_status import summarize
+    status=summarize(dict(examples=4,renderer=dict(method='original native profile')))
+    library,entry,seen=rendering_entry(tmp_path,status)
+    path=tmp_path/'entries/patterns/entry.json';document=json.loads(path.read_text())
+    document['detail'].update(mode_dimensions=2,cell_dimensions=3);path.write_text(json.dumps(document))
+    expected=dict(dimensions=native_dimensions(library,entry),rendering=rendering_description(library,entry))
+    seen.clear()
+    assert native_entry_details(library,entry)==expected
+    assert seen==['entries/patterns/entry.json']
+
+
+def test_shared_native_details_reverify_each_call_and_reject_tamper(tmp_path):
+    import hashlib
+    from radar_pd_nova.preparation_labels import native_entry_details
+    library,entry,_=rendering_entry(tmp_path,None);path=tmp_path/'entries/patterns/entry.json'
+    expected=hashlib.sha256(path.read_bytes()).hexdigest();calls=[]
+    def verify(names):
+        calls.append(list(names))
+        if hashlib.sha256(path.read_bytes()).hexdigest()!=expected:
+            raise ValueError('Entry checksum changed')
+        return {names[0]:path}
+    library.verify_assets=verify
+    assert native_entry_details(library,entry)['rendering']['summary']=='Rendering details unavailable'
+    document=json.loads(path.read_text());document['detail']['mode_dimensions']=99;path.write_text(json.dumps(document))
+    with pytest.raises(ValueError,match='checksum changed'):native_entry_details(library,entry)
+    assert calls==[['entries/patterns/entry.json'],['entries/patterns/entry.json']]
+
+
+def test_shared_native_details_do_not_read_unprepared_or_other_kinds(tmp_path):
+    from radar_pd_nova.preparation_labels import native_entry_details
+    def no_read(names):pytest.fail('No native entry should be verified')
+    library=SimpleNamespace(root=tmp_path,verify_assets=no_read)
+    for state,kind in [('pending','structural-examples'),('prepared','magnetic'),('prepared','structural-training')]:
+        entry=dict(state=state,model=dict(kind=kind),files=[])
+        assert native_entry_details(library,entry)==dict(dimensions=None,rendering=None)

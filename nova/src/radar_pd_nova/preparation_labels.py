@@ -128,9 +128,7 @@ def _entry_detail(library,entry,kinds):
     return detail if isinstance(detail,dict) else None
 
 
-def native_dimensions(library, entry):
-    """Checked completed-entry counts; not authority for numerical reuse."""
-    detail=_entry_detail(library,entry,{'structural','structural-examples'})
+def _native_dimensions_from_detail(detail):
     if detail is None:return None
     counts = tuple(detail.get(k) for k in ('mode_dimensions', 'cell_dimensions'))
     if any(type(value) is not int or value < 0 for value in counts):
@@ -138,10 +136,32 @@ def native_dimensions(library, entry):
     return counts
 
 
+def native_dimensions(library, entry):
+    """Checked completed-entry counts; not authority for numerical reuse."""
+    return _native_dimensions_from_detail(
+        _entry_detail(library,entry,{'structural','structural-examples'}))
+
+
 def rendering_description(library,entry):
     """Describe recorded rendering work, without estimating total calls."""
     if entry.get('state')!='prepared' or entry['model']['kind']!='structural-examples':return None
-    detail=_entry_detail(library,entry,{'structural-examples'})
+    return _rendering_from_detail(_entry_detail(library,entry,{'structural-examples'}))
+
+
+def native_entry_details(library,entry):
+    """Read one verified display snapshot, shared only within this call.
+
+    There is no cache across entries or refreshes. The existing standalone
+    helpers remain available for callers that need only one description.
+    """
+    detail=_entry_detail(library,entry,{'structural','structural-examples'})
+    rendering=(_rendering_from_detail(detail)
+        if entry.get('state')=='prepared' and entry['model']['kind']=='structural-examples'
+        else None)
+    return dict(dimensions=_native_dimensions_from_detail(detail),rendering=rendering)
+
+
+def _rendering_from_detail(detail):
     from gpx_recipe.preparation.structural_rendering_status import validate
     status=validate(detail.get('rendering_status')) if detail is not None else None
     if status is None:
