@@ -110,6 +110,8 @@ class IsotropicTOFShape:
         rows[12:14]=self._exponentials(rows,0,':0:',self._parms)
         result=np.asarray([rows[i] for i in (12,13,6,7)]).T.copy()
         self._check()
+        from ...live.tof_variance import require_positive_total_variance
+        require_positive_total_variance(result[:,2],d,context='native TOF shape at d-spacing',position_kind='d (angstrom)')
         if not np.isfinite(result).all():raise ProposalUnavailable('Native TOF shape returned nonfinite coefficients')
         return result
 
