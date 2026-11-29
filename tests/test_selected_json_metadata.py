@@ -138,3 +138,30 @@ def test_writer_shaped_identity_fields_and_literal_tags(material,extras):
     assert S.validate_identity(row,expected,rules)
     assert all(row['fields'][key]==value[key]for key in extras)
     assert 'above_2pct'not in row['fields']
+
+
+@pytest.mark.parametrize('chunk',[1,7,1024])
+def test_null_optional_ancestor_leaves_descendants_absent(chunk,monkeypatch):
+    raw=b'[{"ordinal":0,"manifest":null,"arrays":null,"owner":"a"},{"ordinal":1,"manifest":{"path":"saved.json"},"owner":"b"}]'
+    original=S.json.loads
+    def decode(v,*a,**k):
+        assert v!=b'null', 'Absent ancestor must be skipped, not decoded as a selected leaf'
+        return original(v,*a,**k)
+    monkeypatch.setattr(S.json,'loads',decode)
+    out=select(raw,indices=(0,1),paths=(('ordinal',),('manifest','path'),('arrays','path'),('owner',)),chunk_bytes=chunk)
+    first,second=out['selected_rows']
+    assert first['fields']=={'ordinal':0,'owner':'a'}
+    assert first['missing_fields']==['manifest/path','arrays/path']
+    assert second['fields']=={'ordinal':1,'manifest/path':'saved.json','owner':'b'}
+    assert out['decoded_scalar_leaves']==5
+
+@pytest.mark.parametrize('value',[b'false',b'true',b'0',b'"null"',b'[]'])
+def test_non_object_non_null_ancestor_remains_structural_error(value):
+    with pytest.raises(ValueError):
+        select(b'[{"manifest":'+value+b'}]',indices=(0,),paths=(('manifest','path'),))
+
+def test_null_leaf_still_returned_and_invalid_null_word_rejected():
+    value=select(b'[{"manifest":null}]',indices=(0,),paths=(('manifest',),))
+    assert value['selected_rows'][0]['fields']=={'manifest':None}
+    with pytest.raises(ValueError):
+        select(b'[{"manifest":nulll}]',indices=(0,),paths=(('manifest','path'),))

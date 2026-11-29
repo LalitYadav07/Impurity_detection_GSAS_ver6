@@ -144,6 +144,8 @@ class _Parser:
             elif _LEAF in node[name]:
                 if self.b.peek()in(123,91):raise ValueError('Whitelisted leaves must be scalar')
                 value,span=self.scalar(True);key='/'.join(path);fields[key]=value;spans[key]=span
+            elif self.b.peek()==110:  # A null optional ancestor has no scalar descendants.
+                self.scalar(False)
             else:self.selected_object(node[name],path,fields,spans,depth+1)
             self.b.whitespace();c=self.b.take()
             if c==125:return
