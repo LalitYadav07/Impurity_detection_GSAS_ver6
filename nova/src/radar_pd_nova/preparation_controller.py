@@ -708,7 +708,7 @@ class PreparationMixin:
             s.prep_stage_rows=[dict(kind=kind,title=titles[kind],total=sum(r['model']['kind']==kind for r in library.document['entries']),
                 prepared=sum(r['model']['kind']==kind and r['state']=='prepared' for r in library.document['entries']))
                 for kind in titles if kind in kinds]
-            from .preparation_labels import scope_labels,entry_label,native_dimensions,training_description,training_validation
+            from .preparation_labels import scope_labels,entry_label,native_dimensions,training_description,training_validation,rendering_description
             labels=scope_labels(library)
             text=str(s.prep_entry_search).strip().lower()[:200];rows=[]
             for row in library.document['entries']:
@@ -745,6 +745,7 @@ class PreparationMixin:
                 description=training_description(library,entry)
                 if description:row['coordinates']=description
                 row['validation']=training_validation(library,entry)
+                row['rendering']=rendering_description(library,entry)
             s.prep_entries=visible
         except (OSError,ValueError) as exc:
             self._sync_prepared_structural_scope(())

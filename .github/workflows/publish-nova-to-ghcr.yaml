@@ -410,6 +410,7 @@ jobs:
             /validation-tests/test_preparation_coordinates.py \
             /validation-tests/test_preparation_trigger_dispatch.py \
             /validation-tests/test_preparation_labels.py \
+            /scientific-test-support/test_structural_rendering_status.py \
             /validation-tests/test_preparation_training_record.py \
             /validation-tests/test_preparation_evidence.py \
             /validation-tests/test_structural_stream.py \

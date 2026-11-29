@@ -138,6 +138,45 @@ def native_dimensions(library, entry):
     return counts
 
 
+def rendering_description(library,entry):
+    """Describe recorded rendering work, without estimating total calls."""
+    if entry.get('state')!='prepared' or entry['model']['kind']!='structural-examples':return None
+    detail=_entry_detail(library,entry,{'structural-examples'})
+    from gpx_recipe.preparation.structural_rendering_status import validate
+    status=validate(detail.get('rendering_status')) if detail is not None else None
+    if status is None:
+        if detail is not None and 'rendering_status' in detail:
+            return dict(summary='Rendering details unavailable',details=['The saved rendering report could not be read; no counts were inferred.'])
+        return dict(summary='Rendering details unavailable',details=['This saved block did not record compatible rendering details.'])
+    mode='Original native rendering' if status['method']=='original_native' else 'Native kernel batching'
+    if (status['switched_to_original'] or status['anchor_agreement'] is False
+            or (status['counts']['native_fallback_calls'] or 0)>0):mode+=' · native fallback used'
+    lines=[];counts=status['counts']
+    if status['anchor_agreement'] is not None:
+        lines.append('Native anchor agreement: '+('matched' if status['anchor_agreement'] else 'did not match'))
+    for key,label in [('batched_curve_attempts','Batched curve attempts'),
+                      ('native_anchor_checks','Native anchor checks'),
+                      ('native_fallback_calls','Native fallbacks'),
+                      ('independent_native_checks','Independent native checks'),
+                      ('regenerated_patterns','Regenerated patterns'),
+                      ('kernel_lookup_hits','Reused kernel lookups'),
+                      ('kernel_lookup_misses','Kernel lookup misses'),
+                      ('cached_plane_hits','Reused kernel planes'),
+                      ('cached_plane_misses','Kernel plane misses'),
+                      ('compiled_native_kernels','Native kernel evaluations in completed batches'),
+                      ('parent_native_calls','Parent native calculations')]:
+        if counts[key] is not None:lines.append(f'{label}: {counts[key]:,}')
+    for key,label in [('forward_including_anchor_seconds','Forward rendering, including anchors'),
+                      ('independent_native_checks_seconds','Independent checks'),
+                      ('regeneration_seconds','Regeneration')]:
+        if status['seconds'][key] is not None:lines.append(f"{label}: {status['seconds'][key]:.2f} s")
+    for row in status['reasons']:
+        label='Native fallback' if row['kind']=='native' else 'Kernel batching fallback'
+        lines.append(f"{label}: {row['reason']} ({row['count']:,})")
+    lines.append('These are separate rendering counters, not a total native-call count or a speedup measurement.')
+    return dict(summary=f"{mode} · {status['patterns']:,} patterns",details=lines)
+
+
 def training_description(library,entry):
     detail=_entry_detail(library,entry,{'structural-training','structural-ranking-model'})
     if detail is None or 'dataset' not in detail:return None

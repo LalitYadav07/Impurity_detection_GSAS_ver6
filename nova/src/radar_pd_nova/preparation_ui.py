@@ -151,6 +151,9 @@ def libraries_panel(app):
                         html.Div('{{ item.coordinates }}',v_if='!!item.coordinates',classes='text-caption')
                         v.VBtn('Training record',v_if='item.has_training_record',
                             click=(app.show_preparation_training_record,'[item.id]'),disabled=('prep_busy',),variant='text',size='small')
+                        with html.Details(v_if='!!item.rendering',classes='text-caption my-2'):
+                            html.Summary('{{ item.rendering.summary }}',style='cursor:pointer')
+                            html.Div('{{ line }}',v_for='(line,index) in item.rendering.details',key='index',style='max-width:560px')
                         with html.Details(v_if='item.validation && item.validation.length',classes='text-caption my-2'):
                             html.Summary('Held-out model validation',style='cursor:pointer')
                             html.P('Top-five recall: at least one compatible space group appears among the first five. These are simulation results, not measured experimental accuracy.',classes='my-2',style='max-width:560px')

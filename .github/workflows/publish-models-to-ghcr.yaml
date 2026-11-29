@@ -212,6 +212,7 @@ jobs:
             /validation/tests/gpx_recipe/test_tof_profile_arrays.py \
             /validation/tests/gpx_recipe/test_structural_candidate_routing.py \
             /validation/tests/gpx_recipe/test_structural_training_counts.py \
+            /validation/tests/gpx_recipe/test_structural_rendering_status.py \
             /validation/tests/gpx_recipe/test_structural_observation_metrics.py \
             /validation/tests/gpx_recipe/test_structural_training_curriculum.py \
             /validation/tests/gpx_recipe/test_structural_training_cache.py \

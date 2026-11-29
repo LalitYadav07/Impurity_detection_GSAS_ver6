@@ -315,3 +315,113 @@ def test_malformed_optional_display_metadata_cannot_invent_model_labels(tmp_path
     library=SimpleNamespace(root=tmp_path,document=dict(specification=dict(scope='scope.json')),
         verify_assets=lambda names:{'scope.json':path})
     assert scope_labels(library)=={}
+
+
+def rendering_entry(tmp_path,status):
+    from gpx_recipe.preparation.structural_rendering_status import summarize
+    name='entries/patterns/entry.json';path=tmp_path/name;path.parent.mkdir(parents=True)
+    detail={} if status is None else dict(rendering_status=status)
+    path.write_text(json.dumps(dict(schema='radar-experiment-preparation-entry/v1',
+        kind='structural-examples',settings={},grid={},detail=detail)))
+    seen=[]
+    def verify(names):seen.extend(names);return {name:path}
+    library=SimpleNamespace(root=tmp_path,verify_assets=verify)
+    entry=dict(state='prepared',model=dict(kind='structural-examples',settings={},grid={}),files=[dict(path=name)])
+    return library,entry,seen
+
+
+def test_rendering_details_keep_anchor_fallback_and_checks_separate(tmp_path):
+    from gpx_recipe.preparation.structural_rendering_status import summarize
+    from radar_pd_nova.preparation_labels import rendering_description
+    status=summarize(dict(examples=8,independent_native_checks=2,regenerated_examples=3,
+        original_profile_fallback=True,renderer=dict(method='batched native scalars and original native TOF kernels',
+        requests=4,rendered=3,native_anchor_checks=1,native_fallback_calls=1,kernel_hits=50,kernel_misses=5,
+        bypasses={'Kernel context changed':1})))
+    library,entry,seen=rendering_entry(tmp_path,status);result=rendering_description(library,entry)
+    assert result['summary']=='Native kernel batching · native fallback used · 8 patterns'
+    assert 'Native anchor checks: 1' in result['details']
+    assert 'Native fallbacks: 1' in result['details']
+    assert 'Independent native checks: 2' in result['details']
+    assert 'Regenerated patterns: 3' in result['details']
+    assert not any('total native' in v.lower() and ': ' in v for v in result['details'])
+    assert seen==['entries/patterns/entry.json']
+
+
+def test_missing_or_malformed_legacy_rendering_has_no_invented_counts(tmp_path):
+    from radar_pd_nova.preparation_labels import rendering_description
+    library,entry,_=rendering_entry(tmp_path,None)
+    result=rendering_description(library,entry)
+    assert result['summary']=='Rendering details unavailable'
+    assert all('0' not in line for line in result['details'])
+    assert rendering_description(library,dict(entry,state='pending')) is None
+    path=tmp_path/'entries/patterns/entry.json';doc=json.loads(path.read_text());doc['detail']['rendering_status']={'patterns':True};path.write_text(json.dumps(doc))
+    assert rendering_description(library,entry)['summary']=='Rendering details unavailable'
+
+
+def test_original_native_rendering_does_not_claim_cache_hits(tmp_path):
+    from gpx_recipe.preparation.structural_rendering_status import summarize
+    from radar_pd_nova.preparation_labels import rendering_description
+    status=summarize(dict(examples=4,renderer={'method':'original native profile'},
+        independent_native_anchor_checks=0,regenerated_examples=0,original_profile_fallback=False))
+    library,entry,_=rendering_entry(tmp_path,status);result=rendering_description(library,entry)
+    assert result['summary']=='Original native rendering · 4 patterns'
+    assert not any('kernel' in line.lower() for line in result['details'])
+
+
+def test_engine_internal_fallback_is_visible_without_outer_regeneration(tmp_path):
+    from gpx_recipe.preparation.structural_rendering_status import summarize
+    from radar_pd_nova.preparation_labels import rendering_description
+    status=summarize(dict(examples=8,independent_native_checks=2,regenerated_examples=0,
+        original_profile_fallback=False,renderer=dict(method='batched native scalars and original native TOF kernels',
+        requests=8,rendered=7,native_anchor_checks=1,native_fallback_calls=1)))
+    library,entry,_=rendering_entry(tmp_path,status)
+    assert 'native fallback used' in rendering_description(library,entry)['summary']
+
+
+def test_rejected_first_anchor_is_visible_before_any_later_fallback(tmp_path):
+    from gpx_recipe.preparation.structural_rendering_status import summarize
+    from radar_pd_nova.preparation_labels import rendering_description
+    status=summarize(dict(examples=1,original_profile_fallback=False,
+        renderer=dict(method='batched native scalars and original native TOF kernels',
+            requests=1,rendered=1,native_anchor_checks=1,native_fallback_calls=0,
+            anchor_comparison={'array_identical':False})))
+    library,entry,_=rendering_entry(tmp_path,status);display=rendering_description(library,entry)
+    assert 'native fallback used' in display['summary']
+    assert 'Native anchor agreement: did not match' in display['details']
+    assert 'Native fallbacks: 0' in display['details']
+
+
+def test_actual_examples_receipt_reaches_rendering_ui(monkeypatch,tmp_path):
+    from gpx_recipe.preparation import structural_jobs as jobs,structural_examples
+    from gpx_recipe.preparation.structural_rendering_status import summarize
+    from gpx_recipe.symmetry.compiler import file_sha
+    from radar_pd_nova.preparation_labels import rendering_description
+    paths={}
+    for name in ('source','instrument','child'):
+        p=tmp_path/(name+'.txt');p.write_text('unit fixture');paths[name]=str(p)
+    out=tmp_path/'block'
+    settings=dict(candidate={'id':'sample'},mode_radius=.1,cell_radius=.1,seed=1,
+                  trajectories=1,steps=4,trajectory_slice=[0,1])
+    request=dict(paths,destination=str(out),settings=settings,grid={})
+    detail=dict(examples=4,candidate={'id':'sample'},trajectory_slice=[0,1],mode_dimensions=2,
+        cell_dimensions=1,seconds=.5,examples_sha256='a'*64,independent_native_anchor_checks=1,
+        regenerated_examples=0,original_profile_fallback=False,
+        renderer=dict(method='batched native scalars and original native TOF kernels',
+                      requests=4,rendered=4,native_anchor_checks=1,native_fallback_calls=0))
+    def generate(*args,**kwargs):
+        out.mkdir();(out/'examples.json').write_text(json.dumps(detail));(out/'examples.npz').write_bytes(b'fixture')
+        detail['examples_sha256']=file_sha(out/'examples.npz');return detail
+    monkeypatch.setattr(jobs,'validate_examples',lambda r:r)
+    monkeypatch.setattr(structural_examples,'generate',generate)
+    result=jobs.execute_examples(request)
+    document=json.loads((out/'entry.json').read_text())
+    assert document['detail']['rendering_status']==summarize(detail)
+    name='block/entry.json';digest=file_sha(out/'entry.json');seen=[]
+    def verify(names):
+        seen.extend(names);assert file_sha(out/'entry.json')==digest;return {name:out/'entry.json'}
+    library=SimpleNamespace(root=tmp_path,verify_assets=verify)
+    entry=dict(state='prepared',model=dict(kind='structural-examples',settings=settings,grid={}),files=[dict(path=name)])
+    display=rendering_description(library,entry)
+    assert display['summary']=='Native kernel batching · 4 patterns'
+    assert 'Native anchor checks: 1' in display['details']
+    assert result['entry_sha256']==digest and seen==[name]

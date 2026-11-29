@@ -393,6 +393,9 @@ def execute_examples(request):
             parent_relative_metric_range=settings['parent_relative_metric_range'],timing=detail['timing'])
         if 'mode_coverage' in settings:receipt['mode_coverage']=settings['mode_coverage']
         if packed.mode_projection is not None:receipt['mode_projection']=descriptor(packed.mode_projection)
+    from .structural_rendering_status import summarize
+    rendering=summarize(detail)
+    if rendering is not None:receipt['rendering_status']=rendering
     return publish_result('structural-examples',request,receipt,list(names))
 
 
