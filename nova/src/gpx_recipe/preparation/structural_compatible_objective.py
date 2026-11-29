@@ -10,6 +10,34 @@ OBJECTIVE='uniform-distinct-compatible-space-group-cross-entropy/v1'
 SELECTION='all-training-rows-seen/validation-macro-compatible-nll-then-loss/v1'
 
 
+def partial_set_terms(logits, compatible):
+    """Legacy any-compatible NLL, evaluated without large-logit cancellation.
+
+    This preserves the any-compatible objective used by the older eight-curve
+    ranker. It is distinct from the all-compatible objective in ``terms``.
+    Centering precedes both reductions; CPU/CUDA use float64 accumulation while
+    retaining autograd to the original logits. MPS uses supported float32 and
+    rejects a centered range that cannot be represented on that device.
+    """
+    import torch
+    if (not isinstance(logits,torch.Tensor) or not logits.is_floating_point()
+            or logits.ndim!=2 or not logits.shape[0] or not logits.shape[1]
+            or not isinstance(compatible,torch.Tensor) or compatible.dtype!=torch.bool
+            or compatible.shape!=logits.shape or compatible.device!=logits.device
+            or not bool(compatible.any(1).all()) or not bool(torch.isfinite(logits).all())):
+        raise ValueError('Finite logits and complete nonempty compatible class sets required')
+    dtype=torch.float32 if logits.device.type=='mps' else torch.float64
+    values=logits.to(dtype=dtype)
+    values=values-values.amax(dim=1,keepdim=True).detach()
+    if not bool(torch.isfinite(values).all()):
+        raise ValueError('Centered structural score range exceeds finite arithmetic')
+    losses=(torch.logsumexp(values,dim=1)
+            -torch.logsumexp(values.masked_fill(~compatible,-torch.inf),dim=1))
+    if not bool(torch.isfinite(losses).all()):
+        raise ValueError('Nonfinite compatible-set likelihood')
+    return losses
+
+
 def terms(logits,compatible):
     """Return row losses and individual negative log scores, with gradients."""
     import torch

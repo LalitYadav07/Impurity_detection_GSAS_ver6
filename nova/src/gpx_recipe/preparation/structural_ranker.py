@@ -21,6 +21,7 @@ from .structural_features import pattern_features, with_parent_reference
 from .structural_support import fit_batches as fit_support, distances as support_distances, MAX_BYTES as SUPPORT_BYTES, STREAM_METHOD
 from .structural_training_data import feature_rows, batches, channel_statistics
 from .tof_kernel_arrays import read_bounded, checksum
+from .structural_compatible_objective import partial_set_terms
 
 SCHEMA = 'radar-structural-ranking-model/v4'
 ARCHITECTURE = 'parent-q-cnn-8-16-24-32-pool64/v2'
@@ -42,7 +43,7 @@ def _score(logits, compatible):
     import torch
     order = logits.argsort(dim=1, descending=True)
     top = compatible.gather(1, order)
-    loss = torch.logsumexp(logits, 1)-torch.logsumexp(logits.masked_fill(~compatible, -torch.inf), 1)
+    loss = partial_set_terms(logits, compatible)
     return dict(top1=float(top[:, 0].float().mean()),
         top5=float(top[:, :min(5, logits.shape[1])].any(1).float().mean()),
         loss=float(loss.mean()))
@@ -159,7 +160,7 @@ def train(cohort, destination, *, epochs=60, seed=89113, threads=4,_segment_seco
             model.train(); order = rng.permutation(indices)
             for selected, values in batches(features, order, size=32):
                 logits = model(torch.from_numpy((values-mean)/scale)); allowed = y[selected]
-                loss = torch.logsumexp(logits, 1)-torch.logsumexp(logits.masked_fill(~allowed, -torch.inf), 1)
+                loss = partial_set_terms(logits, allowed)
                 row_weights = (allowed*weights).sum(1)/allowed.sum(1)
                 objective = (loss*row_weights).mean()
                 if not torch.isfinite(objective):
