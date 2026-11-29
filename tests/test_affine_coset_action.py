@@ -134,3 +134,42 @@ def test_nonsymmorphic_intermediate_lifts_and_origin():
     assert sorted(x['parent_group_index']for x in lifted)==[1,2,4]
     parent_lift=next(x for x in lifted if x['parent_group_index']==1)
     assert len(parent_lift['definition']['child_operations'])==2
+
+
+def test_non_normal_translation_lattice_matches_finite_group_oracle():
+    # H has periods(2,1), which a90degree parent rotation does not preserve.
+    # Its normal core has periods(2,2); enumerate the16element core quotient
+    # independently by ordinary subgroup closure, not by block systems.
+    r=C.mat([[0,-1,0],[1,0,0],[0,0,1]])
+    rotations=[C.E,r,C.mm(r,r),C.mm(C.mm(r,r),r)]
+    elements=[(k,x,y)for k in range(4)for x in range(2)for y in range(2)]
+    def multiply(a,b):
+        k,x,y=a;l,u,v=b
+        if k%2:u,v=v,u
+        return ((k+l)%4,(x+u)%2,(y+v)%2)
+    def closure(seed):
+        reached=set(seed)
+        while True:
+            new=reached|{multiply(a,b)for a in reached for b in reached}
+            if new==reached:return frozenset(new)
+            reached=new
+    h=frozenset([(0,0,0),(0,0,1)]);known={h};queue=[h]
+    while queue:
+        g=queue.pop()
+        for e in elements:
+            k=closure(g|{e})
+            if k not in known:known.add(k);queue.append(k)
+    parent=[(x,C.Z)for x in rotations]
+    f,d=case(parent,[(C.E,C.Z)],C.mat([[2,0,0],[0,1,0],[0,0,1]]))
+    action=A.build_coset_action(f,d,C.digest(d));assert action.degree==8
+    blocks=A.enumerate_intermediate_blocks(action);assert blocks.complete
+    actual=set()
+    for b in blocks.systems:
+        lifted=A.lift_intermediate_action(f,d,action,b)['definition']
+        lattice=C.transpose(C.mat(lifted['child_basis_rows']));inverse=C.inv(lattice)
+        ops=set(C.operations(lifted['child_operations'])[0]);members=[]
+        for k,x,y in elements:
+            rr=C.mm(C.mm(inverse,rotations[k]),lattice);tt=C.mod(C.mv(inverse,(F(x),F(y),F(0))))
+            if C.integral(rr)and(rr,tt)in ops:members.append((k,x,y))
+        actual.add(frozenset(members))
+    assert actual==known
