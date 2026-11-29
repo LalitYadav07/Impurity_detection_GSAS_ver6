@@ -140,8 +140,9 @@ def network(contract, *, head_kind='concat'):
                 contexts.append(tuple(C._sha(x) for x in key))
             if not isinstance(catalogues, dict) or set(catalogues) != set(contexts):
                 raise ValueError('Exactly the supplied row contexts must be available')
+            from .typed_gamma_features import TypedGammaCatalogue
             for key, catalogue in catalogues.items():
-                if not isinstance(catalogue, F.FeatureCatalogue) or key != catalogue.context_key:
+                if type(catalogue) not in (F.FeatureCatalogue, TypedGammaCatalogue) or key != catalogue.context_key:
                     raise ValueError('Probe/source catalogue context differs')
                 catalogue.check()
             observed = self.encoder.embedding(values, valid)

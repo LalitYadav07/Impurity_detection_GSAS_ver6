@@ -157,6 +157,10 @@ class FeatureCatalogue:
     metadata: object
     identity: str
 
+    @property
+    def schema(self):
+        return SCHEMA
+
     def check(self):
         if len(self.context_key) != 3 or any(C._sha(v) != v for v in self.context_key):
             raise ValueError('Parent/field/probe context key required')
@@ -167,6 +171,8 @@ class FeatureCatalogue:
         if len(self.actions) > MAX_ACTIONS or len(self.metadata['fine_record_ids']) > MAX_ACTIONS:
             raise ValueError('Complete4099 bound exceeded')
         for action in self.actions:
+            if type(self) is FeatureCatalogue and not action.aliases:
+                raise ValueError('Coarse-only actions require the validated typed carrier')
             if action.key[0] != self.context_key[0] or len(action.key) != 2:
                 raise ValueError('Action belongs to different parent')
             C._sha(action.key[1]); C.group_key(action.group); keys.append(action.key)
@@ -202,7 +208,7 @@ class FeatureCatalogue:
 
 
 def _record(p):
-    return dict(schema=SCHEMA, context_key=p.context_key, metadata=p.metadata, unscored=p.unscored,
+    return dict(schema=p.schema, context_key=p.context_key, metadata=p.metadata, unscored=p.unscored,
         parent=None if p.parent_features is None else _array_id(p.parent_features),
         actions=[dict(key=a.key, group=a.group, values=_array_id(a.values), operations=_array_id(a.operations), aliases=a.aliases) for a in p.actions])
 
