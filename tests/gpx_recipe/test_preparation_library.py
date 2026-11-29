@@ -49,6 +49,35 @@ def prepare_one(lib, identifier):
     lib.finish(identifier, attempt, state='prepared', files=['entries/'+identifier+'/response.npz'])
 
 
+@pytest.mark.parametrize('second_name', ['response.npz', 'RESPONSE.npz'])
+def test_case_colliding_outputs_are_rejected_before_reading_or_publishing(tmp_path, monkeypatch, second_name):
+    from gpx_recipe.preparation import library as module
+    lib = library(tmp_path); identifier = lib.document['entries'][0]['id']
+    attempt = lib.start(identifier)
+    # Even when one physical file satisfies both names on a case-insensitive
+    # filesystem, publishing both would produce an archive the importer rejects.
+    def unexpected_read(path):
+        raise AssertionError('Ambiguous output was read before path validation')
+    with monkeypatch.context() as patch:
+        patch.setattr(module, 'sha', unexpected_read)
+        with pytest.raises(ValueError, match='unique ignoring letter case'):
+            lib.finish(identifier, attempt, state='prepared', files=[
+                'entries/'+identifier+'/response.npz',
+                'entries/'+identifier+'/'+second_name])
+    assert PreparationLibrary(lib.root).row(identifier)['state'] == 'preparing'
+
+
+def test_saved_manifest_cannot_contain_case_colliding_prepared_assets(tmp_path):
+    import copy
+    from gpx_recipe.preparation.library import validate_manifest
+    lib = library(tmp_path); document = copy.deepcopy(lib.document)
+    row = document['entries'][0]; row['state'] = 'prepared'
+    row['files'] = [dict(path='entries/'+row['id']+'/'+name, sha256='a'*64)
+                    for name in ['response.npz', 'RESPONSE.npz']]
+    with pytest.raises(ValueError, match='unique ignoring letter case'):
+        validate_manifest(document)
+
+
 def test_partial_library_roundtrip_retains_exact_coverage_and_safe_inputs(tmp_path):
     lib = library(tmp_path); ids = [r['id'] for r in lib.document['entries']]
     prepare_one(lib, ids[0])

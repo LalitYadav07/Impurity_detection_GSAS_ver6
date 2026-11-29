@@ -97,9 +97,12 @@ def validate_manifest(value):
         paths = set()
         for asset in row['files']:
             asset = _asset(asset)
-            if not asset['path'].startswith('entries/'+row['id']+'/') or asset['path'] in paths:
+            if not asset['path'].startswith('entries/'+row['id']+'/'):
                 raise ValueError('Prepared model assets must belong to that exact entry')
-            paths.add(asset['path'])
+            portable_path = asset['path'].casefold()
+            if portable_path in paths:
+                raise ValueError('Prepared model asset paths must be unique ignoring letter case')
+            paths.add(portable_path)
         if (row['state'] == 'prepared') != bool(row['files']):
             raise ValueError('Only fully prepared models can publish their data artifacts')
         if row['model']['kind']=='structural-ranking-model':
@@ -307,6 +310,8 @@ class PreparationLibrary:
                 relative(name)
                 if not name.startswith('entries/'+identifier+'/'):
                     raise ValueError('Preparation output belongs to another model')
+            if len(files) != len({name.casefold() for name in files}):
+                raise ValueError('Prepared model asset paths must be unique ignoring letter case')
             self._check_budget(files)
             copied = []
             for name in files:
