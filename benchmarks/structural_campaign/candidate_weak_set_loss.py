@@ -5,7 +5,9 @@ which chart within a coarse group is correct.  Missing coverage raises rather
 than dropping a label or silently removing a row.
 """
 import math
-from .parent_candidate_contract import group_key, _sha
+from .parent_candidate_contract import group_key, _sha, MAX_SOURCES
+
+MAX_CANDIDATES = MAX_SOURCES + 3
 
 
 def group_balanced_nll(scores,candidate_ids,candidate_groups,targets,*,row_parent_ids,coverage_all,sample_weight=None):
@@ -25,7 +27,7 @@ def group_balanced_nll(scores,candidate_ids,candidate_groups,targets,*,row_paren
     if not isinstance(scores,torch.Tensor)or scores.ndim!=2 or scores.dtype not in (torch.float32,torch.float64):raise ValueError('Finite float32/64 score matrix required')
     if not bool(torch.isfinite(scores).all()):raise ValueError('Nonfinite score')
     b,c=scores.shape
-    if not 1<=b<=256 or not 1<=c<=4096 or len(candidate_ids)!=c or len(candidate_groups)!=c or len(targets)!=b or len(coverage_all)!=b or len(row_parent_ids)!=b:raise ValueError('Complete bounded ragged batch metadata required')
+    if not 1<=b<=256 or not 1<=c<=MAX_CANDIDATES or len(candidate_ids)!=c or len(candidate_groups)!=c or len(targets)!=b or len(coverage_all)!=b or len(row_parent_ids)!=b:raise ValueError('Complete bounded ragged batch metadata required')
     if any(type(v)is not bool or not v for v in coverage_all):raise ValueError('Every requested compatibility group must be covered; no silent dropout')
     keys=[]
     for identity in candidate_ids:

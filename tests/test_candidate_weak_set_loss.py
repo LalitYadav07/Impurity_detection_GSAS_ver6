@@ -1,5 +1,6 @@
 import pytest
 import torch
+import math
 from benchmarks.structural_campaign.candidate_weak_set_loss import group_balanced_nll as _loss
 PID='f'*64
 def loss(scores,ids,groups,targets,**kw):
@@ -49,3 +50,18 @@ def test_same_coarse_keys_cannot_mix_parents():
     with pytest.raises(ValueError):_loss(torch.zeros((1,2)),[(PID,'a'*64),('e'*64,'b'*64)],[(1,1,1),(1,1,1)],[[(1,1,1)]],row_parent_ids=[PID],coverage_all=[True])
 def test_row_parent_must_match_inventory():
     with pytest.raises(ValueError):_loss(torch.zeros((1,1)),[(PID,'a'*64)],[(1,1,1)],[[(1,1,1)]],row_parent_ids=['e'*64],coverage_all=[True])
+
+def test_full_source_plus_three_query_capacity_is_not_truncated():
+    scores = torch.zeros((1, 4099), dtype=torch.float32, requires_grad=True)
+    ids = [(PID, f'{i:064x}') for i in range(4099)]
+    groups = [(1 + i % 2, 1, 1) for i in range(4099)]
+    result = _loss(scores, ids, groups, [[(1, 1, 1)]], row_parent_ids=[PID], coverage_all=[True])
+    assert float(result['weighted_mean']) == pytest.approx(math.log(2), abs=1e-14)
+    result['weighted_mean'].backward()
+    assert torch.isfinite(scores.grad).all()
+
+def test_capacity_above4099_is_rejected_before_group_reduction():
+    scores = torch.zeros((1, 4100), dtype=torch.float32)
+    with pytest.raises(ValueError, match='Complete bounded'):
+        _loss(scores, [(PID, f'{i:064x}') for i in range(4100)], [(1, 1, 1)]*4100,
+            [[(1, 1, 1)]], row_parent_ids=[PID], coverage_all=[True])
