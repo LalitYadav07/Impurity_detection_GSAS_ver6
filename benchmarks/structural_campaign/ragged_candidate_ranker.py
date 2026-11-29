@@ -15,7 +15,7 @@ from . import hierarchical_pair_encoder as H
 from .candidate_weak_set_loss import group_balanced_nll
 
 
-ARCHITECTURE = 'three-curve-ragged-static-compatibility/research-v1'
+ARCHITECTURE = 'three-curve-ragged-static-compatibility/research-v2-ionic-species'
 MAX_ROWS = 32
 
 

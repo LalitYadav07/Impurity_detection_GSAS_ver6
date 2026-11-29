@@ -186,6 +186,13 @@ def test_checkpoint_refuses_different_preprocessing_or_physical_grid():
         changed.load_state_dict(source.state_dict(), strict=True)
 
 
+def test_checkpoint_refuses_legacy_descriptor_semantics():
+    state = model().state_dict()
+    state['_extra_state'] = dict(state['_extra_state'], descriptor_schema='radar-static-invariant-descriptors/research-v1')
+    with pytest.raises(ValueError, match='Checkpoint input/descriptor/semantic contract'):
+        model().load_state_dict(state, strict=True)
+
+
 def test_both_existing_fourk_and_eightk_limits_use_exact_stored_grid(tmp_path):
     c, _, _ = catalogue(tmp_path, second=False)
     for length in (4096, 8192):

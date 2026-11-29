@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 import hashlib
 import math
+import re
 import numpy as np
 
 from . import parent_candidate_contract as C
@@ -23,12 +24,13 @@ from . import invariant_candidate_contract as Q
 from .invariant_displacement_contract import _ratio as source_ratio
 
 
-SCHEMA = 'radar-static-invariant-descriptors/research-v1'
+SCHEMA = 'radar-static-invariant-descriptors/research-v2-ionic-species'
 MAX_SITES = 8
 MAX_OPERATIONS = 48
 MAX_CANDIDATES = 256
 MAX_RECORDS = C.MAX_SOURCES + 3
-PARENT_WIDTH = 128 + 9 * MAX_SITES
+SITE_WIDTH = 10
+PARENT_WIDTH = 128 + SITE_WIDTH * MAX_SITES
 OPERATION_WIDTH = 15
 CANDIDATE_WIDTH = 15 + 2 * (3 * MAX_SITES) ** 2 + 2 * 6 ** 2 + 4
 ELEMENTS = ('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn '
@@ -36,10 +38,30 @@ ELEMENTS = ('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe
             'Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At '
             'Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn '
             'Nh Fl Mc Lv Ts Og').split()
+_ION = re.compile(r'([A-Z][a-z]?)(?:([1-9][0-9]{0,2})([+-])|([+-])([1-9][0-9]{0,2}))\Z')
 
 
 class UnsupportedDescriptor(ValueError):
     """A valid candidate whose static numeric representation is not provided."""
+
+
+def species_fields(value):
+    """Return element and declared integer charge without changing source data.
+
+    Both ``Fe2+`` and ``Fe+2`` are explicit ionic notation. The charge is an
+    input declaration, not a validated oxidation state or a scattering-factor
+    choice. Isotope, mixed-species and ambiguous charge syntax remain unscored.
+    """
+    if isinstance(value, str) and value in ELEMENTS:
+        return value, 0
+    match = _ION.fullmatch(value) if isinstance(value, str) else None
+    if match is None or match[1] not in ELEMENTS:
+        raise UnsupportedDescriptor('Element or explicit integer-charge label required; isotope/mixed species are not implemented')
+    magnitude = int(match[2] or match[5])
+    if magnitude > len(ELEMENTS):
+        raise UnsupportedDescriptor('Declared integer charge exceeds the bounded descriptor range')
+    sign = match[3] or match[4]
+    return match[1], magnitude if sign == '+' else -magnitude
 
 
 def _array(value, shape):
@@ -97,15 +119,16 @@ def _numeric(static):
     uiso = [source_ratio(x) for x in atom['source_uiso']]
     if not 1 <= n <= MAX_SITES or len(set(positions)) != n or any(len(v) != n for v in (species, occ, uiso)):
         raise ValueError('Small complete static site inventory required')
-    if any(s not in ELEMENTS for s in species):
-        raise UnsupportedDescriptor('Bare element symbol required; isotope/charge descriptors are not implemented')
+    parsed_species = [species_fields(s) for s in species]
+    elements = [item[0] for item in parsed_species]
+    charges = [item[1] for item in parsed_species]
     if any(not 0 < x <= 1 for x in occ) or any(x < 0 for x in uiso):
         raise ValueError('Positive occupancy and nonnegative static Uiso required')
     lattice = np.asarray(atom['lattice_rows'], dtype=np.float64)
     if lattice.shape != (3, 3) or not np.isfinite(lattice).all() or np.linalg.det(lattice) <= 0:
         raise ValueError('Positive authenticated row lattice required')
     total = sum(occ)
-    composition = [float(sum(o for s, o in zip(species, occ) if s == element) / total) for element in ELEMENTS]
+    composition = [float(sum(o for s, o in zip(elements, occ) if s == element) / total) for element in ELEMENTS]
     gram = lattice @ lattice.T
     trace = np.trace(gram)
     parent = composition + [float(gram[i, j] / trace) for i, j in ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))]
@@ -116,9 +139,10 @@ def _numeric(static):
     order = sorted(range(n), key=lambda i: (positions[i], species[i], occ[i], uiso[i]))
     sites = []
     for i in order:
-        sites += [(ELEMENTS.index(species[i]) + 1) / len(ELEMENTS), float(occ[i]), math.log1p(float(uiso[i]))]
+        sites += [(ELEMENTS.index(elements[i]) + 1) / len(ELEMENTS), charges[i] / len(ELEMENTS),
+                  float(occ[i]), math.log1p(float(uiso[i]))]
         sites += [f(2 * math.pi * float(x)) for x in positions[i] for f in (math.sin, math.cos)]
-    parent += sites + [0.] * (9 * (MAX_SITES - n))
+    parent += sites + [0.] * (SITE_WIDTH * (MAX_SITES - n))
     da = len(atom['exact_combined_basis'][0])
     dp = atom['parent_dimensions']
     dm = len(metric['exact_combined_basis'][0])
@@ -281,8 +305,9 @@ def description():
     return dict(schema=SCHEMA, parent_width=PARENT_WIDTH, candidate_width=CANDIDATE_WIDTH,
         operation_width=OPERATION_WIDTH, max_sites=MAX_SITES, max_operations=MAX_OPERATIONS,
         max_inventory_records=MAX_RECORDS, max_scored_static_candidates=MAX_CANDIDATES,
-        numeric_inputs=['parent composition/row-lattice/Uiso/periodic reference-site fields', 'candidate basis/origin/Seitz operations',
+        numeric_inputs=['parent element composition/declared site charge/row-lattice/Uiso/periodic reference-site fields', 'candidate basis/origin/Seitz operations',
                         'exact fractional full/parent subspace projectors'],
+        species_policy='Bare elements and explicit integer ionic charges; no isotope/mixed-species inference or oxidation-state validation',
         excluded=['SG/index labels', 'IDs/hashes/paths', 'row/fold/known masks', 'energies/q/current geometry'],
         frame_policy='Authenticated fixed fractional frame; no arbitrary cell/origin equivalence',
         feature_complete_identity=False, complete_catalogue=False, trained=False, native_qualified=False)

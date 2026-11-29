@@ -214,3 +214,63 @@ def test_authenticated_native_source_binary_ratios_use_source_field_parser(tmp_p
     assert len(result.descriptors) == 1 and not result.unscored
     assert np.isfinite(result.parent_features).all()
     assert result.parent_id == empty.parent_id
+
+
+@pytest.mark.parametrize('label, expected', [
+    ('O', ('O', 0)), ('Pr3+', ('Pr', 3)), ('Pr+3', ('Pr', 3)),
+    ('Fe2+', ('Fe', 2)), ('Fe+2', ('Fe', 2)),
+    ('O2-', ('O', -2)), ('O-2', ('O', -2)), ('H+', None),
+])
+def test_species_parser_preserves_explicit_charge_and_requires_magnitude(label, expected):
+    if expected is None:
+        with pytest.raises(D.UnsupportedDescriptor):
+            D.species_fields(label)
+    else:
+        assert D.species_fields(label) == expected
+
+
+@pytest.mark.parametrize('label', ['57Fe', 'Fe_57', 'D', 'Fe2.5+', 'Fe0+', 'Fe119+',
+                                    ' Fe2+', 'Fe2+ ', 'Xx2+', 'Fe/Mg', None])
+def test_ambiguous_isotope_or_unbounded_species_stays_unsupported(label):
+    with pytest.raises(D.UnsupportedDescriptor):
+        D.species_fields(label)
+
+
+def test_authenticated_ionic_source_is_encoded_without_changing_its_fields(tmp_path):
+    fields = dict(species=['Pr3+', 'Pr3+'], uiso=['1/100'] * 2, occupancy=['1'] * 2)
+    original = deepcopy(fields)
+    query, bindings = make_query(tmp_path, source_fields=fields)
+    inventory = Q.extend_inventory_queries(
+        C.Inventory(bindings['parent_frame']['sha256'], (), MappingProxyType({}), C.freeze({})), [query])
+    result = D.compile_catalogue(tmp_path, inventory, [bindings])
+    assert len(result.descriptors) == 1 and not result.unscored
+    assert result.parent_features[D.ELEMENTS.index('Pr')] == 1.
+    for site in range(2):
+        assert result.parent_features[128 + site * D.SITE_WIDTH + 1] == 3 / len(D.ELEMENTS)
+    assert fields == original
+    assert tuple(query.metadata['static_definition']['atomic']['source_species']) == ('Pr3+', 'Pr3+')
+
+
+def test_charge_changes_site_features_without_becoming_a_different_element(tmp_path):
+    _, _, pairs = catalogue(tmp_path, second=False)
+    static = C.plain(pairs[0][0].metadata['static_definition'])
+    neutral = D._numeric(static)
+    static['atomic']['source_species'] = ['O2-', 'O2-']
+    charged = D._numeric(static)
+    assert np.array_equal(neutral[0][:128], charged[0][:128])
+    assert np.array_equal(neutral[1], charged[1]) and np.array_equal(neutral[2], charged[2])
+    differences = np.flatnonzero(neutral[0] != charged[0])
+    assert differences.tolist() == [129, 129 + D.SITE_WIDTH]
+    static['atomic']['source_species'] = ['O-2', 'O-2']
+    assert all(np.array_equal(a, b) for a, b in zip(charged, D._numeric(static)))
+
+
+def test_unsupported_isotope_retains_catalogue_identity_instead_of_being_stripped(tmp_path):
+    fields = dict(species=['57Fe', '57Fe'], uiso=['1/100'] * 2, occupancy=['1'] * 2)
+    query, bindings = make_query(tmp_path, source_fields=fields)
+    inventory = Q.extend_inventory_queries(
+        C.Inventory(bindings['parent_frame']['sha256'], (), MappingProxyType({}), C.freeze({})), [query])
+    result = D.compile_catalogue(tmp_path, inventory, [bindings])
+    assert not result.descriptors and result.parent_features is None
+    assert result.unscored[0]['artifact_identity'] == query.identity
+    assert 'isotope' in result.unscored[0]['reason']
