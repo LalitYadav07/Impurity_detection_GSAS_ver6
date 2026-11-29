@@ -1,0 +1,264 @@
+{
+  "ast_hash_format": "JSON AST node+fields; omit empty type_params introduced by Python3.12; no location attributes",
+  "base_commit": "7d6a9fc5faae0acdc1d0117c3f30f5fbac79429e",
+  "functions": [
+    {
+      "extracted_text_sha256": "1a91c8eaf9a5ee5873d9643ef1b2f6e235ef4cfefd35772f0d53adbffe0a2fbd",
+      "name": "rational",
+      "original_ast_sha256": "9952990f51fd58930fca08aa880930182cfdbf6e4e56fa9e7b06a79b2bb7ed54",
+      "original_text_sha256": "1a91c8eaf9a5ee5873d9643ef1b2f6e235ef4cfefd35772f0d53adbffe0a2fbd",
+      "renames": {},
+      "source_name": "rational",
+      "source_path": "benchmarks/structural_campaign/mapping_audit.py"
+    },
+    {
+      "extracted_text_sha256": "08c61f5d1689966157d9d1aabab632a7b64a89886b8b3c602d8c57c09da59718",
+      "name": "matrix",
+      "original_ast_sha256": "86761da91fe9a347a5c09b25e9ad812296cc6dbca0133ee5544b1a763a2dad03",
+      "original_text_sha256": "08c61f5d1689966157d9d1aabab632a7b64a89886b8b3c602d8c57c09da59718",
+      "renames": {},
+      "source_name": "matrix",
+      "source_path": "benchmarks/structural_campaign/mapping_audit.py"
+    },
+    {
+      "extracted_text_sha256": "14f743d3875583a2fc3062c71b05ddc3e60cf58a0f5b933c448a89078ad61ec7",
+      "name": "vector",
+      "original_ast_sha256": "5d20c468eb8a9bc69f7a96e09400d3c90b974b662975e4a9071b5ae3b98b26e8",
+      "original_text_sha256": "14f743d3875583a2fc3062c71b05ddc3e60cf58a0f5b933c448a89078ad61ec7",
+      "renames": {},
+      "source_name": "vector",
+      "source_path": "benchmarks/structural_campaign/mapping_audit.py"
+    },
+    {
+      "extracted_text_sha256": "9ed618c589df08aaf9626188e336fb1723fee514872edc30abc1b612db323d14",
+      "name": "determinant",
+      "original_ast_sha256": "91e9546172243a7d7a318b0d186ffcf660c04f0e552a3010af1d397a3807c1c9",
+      "original_text_sha256": "9ed618c589df08aaf9626188e336fb1723fee514872edc30abc1b612db323d14",
+      "renames": {},
+      "source_name": "determinant",
+      "source_path": "benchmarks/structural_campaign/mapping_audit.py"
+    },
+    {
+      "extracted_text_sha256": "6812ecb4c1607afb381d574ce629135c28be059eeefbe5ebac83769b53e1b2c2",
+      "name": "transpose",
+      "original_ast_sha256": "21b13e949cba3f51c9afaa1f0bc6f301dc303272ef1eee844862b2b604e9268c",
+      "original_text_sha256": "6812ecb4c1607afb381d574ce629135c28be059eeefbe5ebac83769b53e1b2c2",
+      "renames": {},
+      "source_name": "transpose",
+      "source_path": "benchmarks/structural_campaign/mapping_audit.py"
+    },
+    {
+      "extracted_text_sha256": "c585690d6bf0aafc8d877d5f1d3ea99d819c3f5fbcc57f55377fa5dc985436bf",
+      "name": "multiply",
+      "original_ast_sha256": "a530580144b305138b97869cfaa01c5d7889ec156a446b29b87a25aeace258e0",
+      "original_text_sha256": "c585690d6bf0aafc8d877d5f1d3ea99d819c3f5fbcc57f55377fa5dc985436bf",
+      "renames": {},
+      "source_name": "multiply",
+      "source_path": "benchmarks/structural_campaign/mapping_audit.py"
+    },
+    {
+      "extracted_text_sha256": "9062ec1603d76490b2425014204ed8dcd26800dc707183d14cf9db6c289588ba",
+      "name": "matvec",
+      "original_ast_sha256": "e968c316cb248bf4d1a07dbad5a6356d1ba0267c03fda313ca6947b7da6c3a61",
+      "original_text_sha256": "9062ec1603d76490b2425014204ed8dcd26800dc707183d14cf9db6c289588ba",
+      "renames": {},
+      "source_name": "matvec",
+      "source_path": "benchmarks/structural_campaign/mapping_audit.py"
+    },
+    {
+      "extracted_text_sha256": "fad2fcfd08b57d61120b5d0c7bc1177f92057ed0f2bde9f41e7c5fba5b1af907",
+      "name": "_q",
+      "original_ast_sha256": "8040df42c305fc1b01f4e7bb3334a77c5f7d8ce449159df8da32d3b590d2d2e4",
+      "original_text_sha256": "fad2fcfd08b57d61120b5d0c7bc1177f92057ed0f2bde9f41e7c5fba5b1af907",
+      "renames": {},
+      "source_name": "_q",
+      "source_path": "benchmarks/structural_campaign/invariant_subspace.py"
+    },
+    {
+      "extracted_text_sha256": "4122be2bfb4c6fd23346ed6eb7494c586a939a046a0a13105fb166b88d3bf907",
+      "name": "_matrix",
+      "original_ast_sha256": "2c6b1e7137d13b4b3fc49126cd2de203bc65f1e19b9eead43b272f15f3edf4a1",
+      "original_text_sha256": "4122be2bfb4c6fd23346ed6eb7494c586a939a046a0a13105fb166b88d3bf907",
+      "renames": {},
+      "source_name": "_matrix",
+      "source_path": "benchmarks/structural_campaign/invariant_subspace.py"
+    },
+    {
+      "extracted_text_sha256": "71134bb225f0d91dc5bc27b783b4070b245a41c2cc10e7c2c4a743578705a4cf",
+      "name": "_transpose",
+      "original_ast_sha256": "ff2eb3921f3646487838c20263665d89931e0093b44369e888d279741a671e2c",
+      "original_text_sha256": "71134bb225f0d91dc5bc27b783b4070b245a41c2cc10e7c2c4a743578705a4cf",
+      "renames": {},
+      "source_name": "_transpose",
+      "source_path": "benchmarks/structural_campaign/invariant_subspace.py"
+    },
+    {
+      "extracted_text_sha256": "dbc066dd9b8380e039aa22d2755c7bed36274fc0c77d72e97a7c68be49673a3e",
+      "name": "_multiply",
+      "original_ast_sha256": "21e0e2552c62ee187bcdd24c0b8cdb09b96d5af4855fb3c48f0aac3aa11ab0cd",
+      "original_text_sha256": "dbc066dd9b8380e039aa22d2755c7bed36274fc0c77d72e97a7c68be49673a3e",
+      "renames": {},
+      "source_name": "_multiply",
+      "source_path": "benchmarks/structural_campaign/invariant_subspace.py"
+    },
+    {
+      "extracted_text_sha256": "ec1998b51ff9cefad16014835cf23a4366bca85628e6966b49e15dd7f3aa720c",
+      "name": "_det",
+      "original_ast_sha256": "8ca1e4c0c2b6e72c77084e73a839e768d558853e5fe8b3a905ae5dbc1541ff35",
+      "original_text_sha256": "ec1998b51ff9cefad16014835cf23a4366bca85628e6966b49e15dd7f3aa720c",
+      "renames": {},
+      "source_name": "_det",
+      "source_path": "benchmarks/structural_campaign/invariant_subspace.py"
+    },
+    {
+      "extracted_text_sha256": "b91082e8054bf4feed4ececec5b620405546977de3eb1a26e4c0567dbf7f191f",
+      "name": "_group_operation",
+      "original_ast_sha256": "b90b327f4e4e127b00ba593026ae1d23bfd09063582aae37a2d01daf2dcd8c40",
+      "original_text_sha256": "922a18e44c6b5b3f60405e457da71946056d34fad59d6dfb18aec027c1bcea91",
+      "renames": {
+        "_operation": "_group_operation"
+      },
+      "source_name": "_operation",
+      "source_path": "benchmarks/structural_campaign/invariant_subspace.py"
+    },
+    {
+      "extracted_text_sha256": "5a031b041c23baaf5e469fa80cc555e03378f0e7e58eb7cf2d5fa379df9d171a",
+      "name": "_operations",
+      "original_ast_sha256": "4601aae283366aa1062634e9dcf192fde535cb77c16daa33306124348f21bbb2",
+      "original_text_sha256": "869490870dbf1b7ff89059c45b7751e0d87b23307a1cf4ad9f2baed17e65e58d",
+      "renames": {
+        "_operation": "_group_operation"
+      },
+      "source_name": "_operations",
+      "source_path": "benchmarks/structural_campaign/invariant_subspace.py"
+    },
+    {
+      "extracted_text_sha256": "da5f0d3d5235420a7df5c33ae2fb7938366ac5d957945f9316d6fac14321c2b5",
+      "name": "_closed_operations",
+      "original_ast_sha256": "f9a8c6785be755c78e4aa4ff95c429fb031a2a85dc561d6045d852b7e102122c",
+      "original_text_sha256": "da5f0d3d5235420a7df5c33ae2fb7938366ac5d957945f9316d6fac14321c2b5",
+      "renames": {},
+      "source_name": "_closed_operations",
+      "source_path": "benchmarks/structural_campaign/invariant_subspace.py"
+    },
+    {
+      "extracted_text_sha256": "a1f88b20fa8a9863bed572d192e6a48d9fb67a469bfc923f0b59af2f85015912",
+      "name": "_operation",
+      "original_ast_sha256": "1950b2f5f7044234c459c7b6b54a22fa049b9625e3950687c89d68ee5ea171e0",
+      "original_text_sha256": "a1f88b20fa8a9863bed572d192e6a48d9fb67a469bfc923f0b59af2f85015912",
+      "renames": {},
+      "source_name": "_operation",
+      "source_path": "benchmarks/structural_campaign/catio3_embedding.py"
+    },
+    {
+      "extracted_text_sha256": "cd96559d5779e0d7fe86a79770129490047ee40bfc13a00f0b465ae19d42d07c",
+      "name": "loop",
+      "original_ast_sha256": "4cb5191e34b71ddbec1a934b4c26cefb5a45f14fc43e7ee85bc17d5fabf3a872",
+      "original_text_sha256": "cd96559d5779e0d7fe86a79770129490047ee40bfc13a00f0b465ae19d42d07c",
+      "renames": {},
+      "source_name": "loop",
+      "source_path": "benchmarks/structural_campaign/offline_atomic_span.py"
+    },
+    {
+      "extracted_text_sha256": "d887168b2a46811095db2bd06243ad61bf431930dd99ab40f047c0c157302c1f",
+      "name": "scalar",
+      "original_ast_sha256": "7c2b55f7260bc946f3b8572df11c064e664f4932745fd81737e484c726ce6dd8",
+      "original_text_sha256": "d887168b2a46811095db2bd06243ad61bf431930dd99ab40f047c0c157302c1f",
+      "renames": {},
+      "source_name": "scalar",
+      "source_path": "benchmarks/structural_campaign/offline_atomic_span.py"
+    },
+    {
+      "extracted_text_sha256": "9bc9f498ba701902453881653a8fc2107cdcc8ab4ab2dfa2e2740408b02f3205",
+      "name": "digest",
+      "original_ast_sha256": "a57ca44983ee061c0ed7d572d354180667915d4ddf3fe1b3204a4d5af6788202",
+      "original_text_sha256": "9bc9f498ba701902453881653a8fc2107cdcc8ab4ab2dfa2e2740408b02f3205",
+      "renames": {},
+      "source_name": "digest",
+      "source_path": "benchmarks/structural_campaign/atomic_builder.py"
+    },
+    {
+      "extracted_text_sha256": "3538fc30c24eab488a0ead3d65ef346ed6df9b4f680f6954c090c6fa93f7abb1",
+      "name": "strings",
+      "original_ast_sha256": "7093e08672024e29682996ca9829c34e1f0b5927ff62d67e674cb86f3d198f39",
+      "original_text_sha256": "3538fc30c24eab488a0ead3d65ef346ed6df9b4f680f6954c090c6fa93f7abb1",
+      "renames": {},
+      "source_name": "strings",
+      "source_path": "benchmarks/structural_campaign/atomic_builder.py"
+    },
+    {
+      "extracted_text_sha256": "3bc222151046b28b223704bdd727054c382ec5f5d943b9cea140bf0e2d91bd3c",
+      "name": "mod",
+      "original_ast_sha256": "dfdbf69e4832c1208833f53482438d5e80722bbddf86c6f242007dfb46805c2d",
+      "original_text_sha256": "3bc222151046b28b223704bdd727054c382ec5f5d943b9cea140bf0e2d91bd3c",
+      "renames": {},
+      "source_name": "mod",
+      "source_path": "benchmarks/structural_campaign/atomic_builder.py"
+    },
+    {
+      "extracted_text_sha256": "42e2a73de43e34d7595505460db582b85dd48d835dcc32c2517b62c8310ca613",
+      "name": "q",
+      "original_ast_sha256": "112636b48da844c53c564646fb6028f6122267def7aa19d46d735e1fe7070bb1",
+      "original_text_sha256": "42e2a73de43e34d7595505460db582b85dd48d835dcc32c2517b62c8310ca613",
+      "renames": {},
+      "source_name": "q",
+      "source_path": "benchmarks/structural_campaign/atomic_builder.py"
+    },
+    {
+      "extracted_text_sha256": "6a9e1fc0459f95f518fc066645589e211c935cb1dd8067fe2a081194a628e271",
+      "name": "source_q",
+      "original_ast_sha256": "471a72d7b86d14cddbd72adc021f10bd134473ef5907839c78f6bf05b4016054",
+      "original_text_sha256": "6a9e1fc0459f95f518fc066645589e211c935cb1dd8067fe2a081194a628e271",
+      "renames": {},
+      "source_name": "source_q",
+      "source_path": "benchmarks/structural_campaign/atomic_builder.py"
+    },
+    {
+      "extracted_text_sha256": "d5fca2283cc6cdb237aaf4f8b7ea2e2d048fc814dd9143aaee25a3a390747841",
+      "name": "read_cif",
+      "original_ast_sha256": "b1cf859d772b72d4919c264534e70a94f70746b5227026913873bcf59237c470",
+      "original_text_sha256": "d5fca2283cc6cdb237aaf4f8b7ea2e2d048fc814dd9143aaee25a3a390747841",
+      "renames": {},
+      "source_name": "read_cif",
+      "source_path": "benchmarks/structural_campaign/atomic_builder.py"
+    },
+    {
+      "extracted_text_sha256": "2ac4788c925fa960ba71cd611e8f706e8ae89e0d934794bcf534bcd2bc2f1a5e",
+      "name": "scalars",
+      "original_ast_sha256": "56dc6b9da95c806783a15ff5b60a440c14045d6f23db5db3c17e3327c888d47f",
+      "original_text_sha256": "2ac4788c925fa960ba71cd611e8f706e8ae89e0d934794bcf534bcd2bc2f1a5e",
+      "renames": {},
+      "source_name": "scalars",
+      "source_path": "benchmarks/structural_campaign/atomic_builder.py"
+    },
+    {
+      "extracted_text_sha256": "82a7a87fef6e80e7536752a221b6af30ac01e67dabb6376eb7ebb790c3d663ba",
+      "name": "operations",
+      "original_ast_sha256": "e9f98ec6fdeb3a716932cc2bdd65cd0ebd3460c41e48985bd02d4b3c56907086",
+      "original_text_sha256": "82a7a87fef6e80e7536752a221b6af30ac01e67dabb6376eb7ebb790c3d663ba",
+      "renames": {},
+      "source_name": "operations",
+      "source_path": "benchmarks/structural_campaign/atomic_builder.py"
+    },
+    {
+      "extracted_text_sha256": "5bb456af3730bab65570e66f96429f27216e5fbf9ef1921e38ed759654295ced",
+      "name": "parent",
+      "original_ast_sha256": "3505ac3f4c4866450424b0f263922b496e3f29b6491f763261c61c9a83a3e900",
+      "original_text_sha256": "5bb456af3730bab65570e66f96429f27216e5fbf9ef1921e38ed759654295ced",
+      "renames": {},
+      "source_name": "parent",
+      "source_path": "benchmarks/structural_campaign/atomic_builder.py"
+    },
+    {
+      "extracted_text_sha256": "7e8311b950f555c4d2f85dd80ea54270c26df9a80f6e0d16a7ad99651f5bfbde",
+      "name": "lattice",
+      "original_ast_sha256": "bc59bc040e305205a1d1caf47efcb7de38fd2d38d21452c155116c9e40f8dedf",
+      "original_text_sha256": "7e8311b950f555c4d2f85dd80ea54270c26df9a80f6e0d16a7ad99651f5bfbde",
+      "renames": {},
+      "source_name": "lattice",
+      "source_path": "benchmarks/structural_campaign/atomic_builder.py"
+    }
+  ],
+  "schema": "radar-exact-source-metric-extraction/v1",
+  "source_commit": "69c94d89012805b1a17441cb2ac56c616fe26bda"
+}

@@ -86,7 +86,7 @@ def _source_point(value):
     return tuple(_source_q(x) % 1 for x in value)
 
 
-def _parent_vector(frame, record, parent_reference):
+def _parent_vector(frame, record, parent_reference, *, source_metric=None):
     points = [_source_point(x) for x in frame['positions']]
     n = len(points)
     if not 1 <= n <= MAX_PARENT_SITES or len(set(points)) != n:
@@ -112,11 +112,22 @@ def _parent_vector(frame, record, parent_reference):
         raise ValueError('Complete parent operation list required')
     labels = [C.digest([s, o, u]) for s, o, u in zip(species, occ, uiso)]
     I._permutations(points, labels, pops)
-    lattice = I._literal_lattice(frame['lattice'], pops)
-    total = sum(occ); gram = lattice @ lattice.T
+    if source_metric is None:
+        lattice = I._literal_lattice(frame['lattice'], pops)
+        gram = lattice @ lattice.T
+        normalized_gram = [float(gram[i, j] / np.trace(gram)) for i, j in ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))]
+        volume = np.linalg.det(lattice)
+    else:
+        from .source_hex_metric import SourceHexMetric
+        if type(source_metric) is not SourceHexMetric:
+            raise ValueError('Verified typed source metric required')
+        gram,volume,_ = source_metric.for_frame(frame,parent_reference)
+        trace = sum(gram[i][i] for i in range(3))
+        normalized_gram = [float(gram[i][j] / trace) for i,j in ((0,0),(1,1),(2,2),(0,1),(0,2),(1,2))]
+    total = sum(occ)
     composition = [float(sum(o for (s, _), o in zip(parsed, occ) if s == element) / total) for element in D.ELEMENTS]
-    values = composition + [float(gram[i, j] / np.trace(gram)) for i, j in ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))]
-    values += [math.log(np.linalg.det(lattice)), math.log(float(total)),
+    values = composition + normalized_gram
+    values += [math.log(volume), math.log(float(total)),
                math.log1p(float(sum(o * u for o, u in zip(occ, uiso)) / total)), n / SITE_COUNT_SCALE]
     order = sorted(range(n), key=lambda i: (points[i], species[i], occ[i], uiso[i]))
     for i in order:
@@ -223,7 +234,7 @@ def _record(p):
 
 def compile_features(*, catalogue_bytes, catalogue_reference, parent_frame_bytes, parent_frame_reference,
                      parent_fields_bytes, parent_fields_reference, probe_bytes, probe_reference,
-                     probe_source_bytes, probe_source_reference):
+                     probe_source_bytes, probe_source_reference, source_metric=None):
     """Compile only source-static data; byte references are owner-authenticated upstream."""
     inventory = A.compile_actions(catalogue_bytes=catalogue_bytes, catalogue_reference=catalogue_reference,
         parent_frame_bytes=parent_frame_bytes, parent_frame_reference=parent_frame_reference)
@@ -231,14 +242,22 @@ def compile_features(*, catalogue_bytes, catalogue_reference, parent_frame_bytes
     fields, field_ref = A._read(parent_fields_bytes, parent_fields_reference, A.MAX_CATALOGUE_BYTES)
     probe, probe_id, probe_meta = probe_context(probe_bytes, probe_reference, probe_source_bytes,
                                               probe_source_reference, parent_frame_reference)
-    parent_context = C.digest(dict(frame=parent_frame_reference, fields=field_ref))
+    parent_binding = dict(frame=parent_frame_reference, fields=field_ref)
+    metric_metadata = None
+    if source_metric is not None:
+        from .source_hex_metric import SourceHexMetric
+        if type(source_metric) is not SourceHexMetric:
+            raise ValueError('Verified typed source metric required')
+        _,_,metric_metadata = source_metric.for_frame(frame,parent_frame_reference)
+        parent_binding['source_metric'] = metric_metadata
+    parent_context = C.digest(parent_binding)
     key = (inventory.parent_id, parent_context, probe_id)
     declarations = {r['identity']: r['coarse_group'] for r in inventory.source_catalogue['candidates']}
     def unsupported(identity, reason):
         return dict(artifact_identity=identity, declared_group=declarations[identity], reason=reason)
     actions, unscored = [], [unsupported(u['artifact_identity'], u['reason']) for u in inventory.unresolved]
     try:
-        parent = _array(list(_parent_vector(frame, fields, parent_frame_reference)) + [float(probe == p) for p in PROBES], (PARENT_WIDTH,))
+        parent = _array(list(_parent_vector(frame, fields, parent_frame_reference, source_metric=source_metric)) + [float(probe == p) for p in PROBES], (PARENT_WIDTH,))
     except D.UnsupportedDescriptor as error:
         parent = None
         unscored = [unsupported(r['identity'], str(error)) for r in inventory.source_catalogue['candidates']]
@@ -254,14 +273,17 @@ def compile_features(*, catalogue_bytes, catalogue_reference, parent_frame_bytes
                 continue
             actions.append(ActionFeatures((inventory.parent_id, action.identity), action.declared_groups[0],
                                           values, operations, action.artifact_identities))
-    meta = C.freeze(dict(catalogue_reference=catalogue_reference, parent_frame_reference=parent_frame_reference,
+    meta = dict(catalogue_reference=catalogue_reference, parent_frame_reference=parent_frame_reference,
         parent_fields_reference=field_ref, parent_feature_schema=PARENT_FEATURE_SCHEMA,
         max_parent_sites=MAX_PARENT_SITES, site_count_scale=SITE_COUNT_SCALE, probe=probe_meta,
         fine_record_ids=[r['identity'] for r in inventory.source_catalogue['candidates']],
         fine_mode_identities=[dict(artifact_identity=r['identity'], static_identity=r['static_descriptor_identity'], declared_group=r['coarse_group'],
             mode_identity=r['metadata']['mode_identity']) for r in inventory.source_catalogue['candidates']],
         fine_chart_truth='unknown', sg_classification='declared_source_only',
-        trained=False, feature_complete_identity=False))
+        trained=False, feature_complete_identity=False)
+    if metric_metadata is not None:
+        meta['source_metric'] = metric_metadata
+    meta = C.freeze(meta)
     provisional = FeatureCatalogue(key, parent, tuple(actions), tuple(unscored), meta, '')
     result = FeatureCatalogue(key, parent, provisional.actions, provisional.unscored, meta, C.digest(_record(provisional)))
     result.check()
