@@ -125,7 +125,15 @@ def native_tof_variance_guard(native_math, *, context, owner_check=None, enabled
                 except Exception as error:
                     if active_error is None:
                         raise
-                    if hasattr(active_error, 'add_note'):
-                        active_error.add_note('Native owner check on exit: ' + str(error))
+                    note = 'Native owner check on exit: ' + str(error)
+                    add_note = getattr(active_error, 'add_note', None)
+                    if callable(add_note):
+                        add_note(note)
+                    else:
+                        # Python 3.10 is supported by the UI image but has no
+                        # BaseException.add_note. Retain the secondary failure
+                        # as metadata without replacing the physical rejection.
+                        active_error.__notes__ = [
+                            *getattr(active_error, '__notes__', ()), note]
         finally:
             _LOCK.release()

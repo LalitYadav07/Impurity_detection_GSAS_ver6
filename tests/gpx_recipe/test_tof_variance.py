@@ -105,6 +105,24 @@ def test_exit_owner_error_does_not_hide_variance_diagnostic():
             n.getPowderProfile(1.,1.,1.,-1.,1.)
     assert any('owner changed on exit' in note for note in getattr(error.value,'__notes__',[]))
 
+def test_legacy_exception_preserves_primary_and_secondary_failures(monkeypatch):
+    import gpx_recipe.live.tof_variance as variance
+    class LegacyVariance(InvalidTOFVariance):
+        add_note = None
+    monkeypatch.setattr(variance, 'InvalidTOFVariance', LegacyVariance)
+    n,_=native();original=n.G2pwd.getWidthsTOF;checks=[]
+    def owner():
+        checks.append(True)
+        if len(checks)==2:raise RuntimeError('legacy owner changed on exit')
+    with pytest.raises(LegacyVariance,match='sig=-1.0') as error:
+        with native_tof_variance_guard(n,context='legacy',owner_check=owner):
+            n.getPowderProfile(1.,1.,1.,-1.,1.)
+    assert error.value.diagnostic['variance']=='-1.0'
+    assert error.value.__notes__==['Native owner check on exit: legacy owner changed on exit']
+    assert n.G2pwd.getWidthsTOF is original
+    with native_tof_variance_guard(n,context='after legacy failure'):
+        n.getPowderProfile(1.,1.,1.,1.,1.)
+
 def test_real_collector_spares_only_unvisited_invalid_tail():
     from gpx_recipe.structural_live.optimization.native_tof_scalars import NativeTOFScalars
     def collector(sigmas):
