@@ -330,7 +330,12 @@ jobs:
             test_model_group_budget.py test_model_batch_budget.py \
             test_model_checkpoint_coalescing.py test_model_enrollment.py test_checkpoint_uploads.py \
             test_model_checkpoint.py test_native_job_admission.py test_restored_display_inputs.py \
-            test_live_admission_guard.py test_restricted_watch_retention.py test_nomad.py test_nomad_preflight_throughput.py'
+            test_live_admission_guard.py test_restricted_watch_retention.py test_nomad.py test_nomad_preflight_throughput.py &&
+          PYTHONPATH=/src/src:/scientific-test-support python -m pytest -q \
+            -o cache_dir=/tmp/pytest-cache --junitxml=/tmp/structural-stability.xml \
+            /scientific-test-support/test_structural_partial_set_objective_native.py \
+            /scientific-test-support/test_structural_checkpoint_learning_rate.py &&
+          python -c "import xml.etree.ElementTree as E; cases=E.parse(\"/tmp/structural-stability.xml\").findall(\".//testcase\"); assert len(cases)==25 and all(c.find(\"skipped\") is None and c.find(\"failure\") is None and c.find(\"error\") is None for c in cases), \"All 25 installed-image structural objective and learning-rate recovery checks must pass without skips\""'
 
       - name: Verify four-CPU Live handoff with the native worker runtime
         shell: bash

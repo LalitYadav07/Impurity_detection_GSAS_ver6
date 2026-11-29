@@ -179,6 +179,8 @@ jobs:
 
       - name: Verify resource, protocol and runtime gates
         run: |
+          # This step runs for both models and preparation-cuda. Keep the small
+          # CPU-tensor regressions here so each variant exercises them once.
           docker run --rm --entrypoint sh -v "$PWD:/validation:ro" "$IMAGE" -c '
           python -m pip install --quiet pytest "Cheetah3>=3.2.6,<4" &&
           export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}/validation/tests/gpx_recipe" RADAR_REQUIRE_STRUCTURAL_NATIVE=1 &&
@@ -249,7 +251,11 @@ jobs:
             /validation/tests/gpx_recipe/test_structural_live_basis.py \
             /validation/tests/gpx_recipe/test_structural_live_native_profile.py \
             /validation/tests/gpx_recipe/test_structural_live_refinable_export.py \
-            /validation/tests/gpx_recipe/test_profiled_solver_native.py'
+            /validation/tests/gpx_recipe/test_profiled_solver_native.py &&
+          python -m pytest -q -o cache_dir=/tmp/pytest-cache --junitxml=/tmp/structural-stability.xml \
+            /validation/tests/gpx_recipe/test_structural_partial_set_objective_native.py \
+            /validation/tests/gpx_recipe/test_structural_checkpoint_learning_rate.py &&
+          python -c "import xml.etree.ElementTree as E; cases=E.parse(\"/tmp/structural-stability.xml\").findall(\".//testcase\"); assert len(cases)==25 and all(c.find(\"skipped\") is None and c.find(\"failure\") is None and c.find(\"error\") is None for c in cases), \"All 25 installed-image structural objective and learning-rate recovery checks must pass without skips\""'
       - name: Require structural prepare-fit-audit-export-continuation acceptance
         run: |
           docker run --rm --entrypoint sh -v "$PWD:/validation:ro" "$IMAGE" -c '
