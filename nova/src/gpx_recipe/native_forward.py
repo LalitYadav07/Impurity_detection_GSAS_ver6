@@ -24,7 +24,10 @@ def forward_profile(path, histogram):
     _,hist_parameters,_,hist_controls=io.GetHistogramData(histograms,Print=False);calc.update(hist_controls)
     parameters={**body_parameters,**phase_parameters,**hap_parameters,**hist_parameters}
     io.GetFprime(calc,histograms)
-    math.errRefine([],[histograms,phases,{},bodies],parameters,{},[],calc,pawley,None)
+    from .live.tof_variance import native_tof_variance_guard
+    tof=any(calc.get(':'+str(h['hId'])+':histType')=='PNT' for h in histograms.values())
+    with native_tof_variance_guard(math, context='native forward '+histogram, enabled=tof):
+        math.errRefine([],[histograms,phases,{},bodies],parameters,{},[],calc,pawley,None)
     result=histograms[histogram]
     ticks=[]
     for name,reflections in result.get('Reflection Lists',{}).items():
