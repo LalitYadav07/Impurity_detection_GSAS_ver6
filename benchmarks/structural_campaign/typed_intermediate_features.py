@@ -30,12 +30,13 @@ def _provenance_size(value):
     return len(json.dumps(C.plain(value),sort_keys=True,separators=(',',':'),allow_nan=False).encode())
 
 
-def _certificate(frame,definition):
+def _certificate(frame,definition,operation_cache=None):
     chart=dict(parent_primitive_basis=definition['parent_primitive_basis'],
         source_parent_sha256=frame['source_sha256'],subgroup=dict(
         operations=definition['child_operations'],basis_rows=definition['child_basis_rows'],
         origin=definition['child_origin']))
-    proof=C.certify_primitive_index(chart,frame,parent_frame_sha256=definition['parent_frame_sha256'])
+    proof=C.certify_primitive_index(chart,frame,parent_frame_sha256=definition['parent_frame_sha256'],
+        _operation_cache=operation_cache)
     need(proof['status']=='certified','Parent containment certificate is not certified')
     return proof
 
@@ -223,10 +224,11 @@ def admit_inventory(*,parent_frame_bytes,parent_frame_reference,source_actions_b
     """Validate saved witnesses only; ownership supplies completeness authority."""
     frame,frame_ref=A._read(parent_frame_bytes,parent_frame_reference,A.MAX_FRAME_BYTES)
     frame_identity=C.digest(frame)
+    operation_cache={}
     # The parent is identical for every retained K in this inventory. Validate
     # and canonicalize its operation list once rather than once for every K.
     parent_operations,_=C.operations([dict(rotation=r,translation=t)
-        for r,t in zip(frame['rotations'],frame['translations'])])
+        for r,t in zip(frame['rotations'],frame['translations'])],operation_cache)
     parent_order=len(parent_operations)
     source,source_ref=A._read(source_actions_bytes,source_actions_reference,A.MAX_CATALOGUE_BYTES)
     need(source.get('schema')==A.SCHEMA and source.get('parent_id')==frame_ref['sha256']
@@ -238,7 +240,7 @@ def admit_inventory(*,parent_frame_bytes,parent_frame_reference,source_actions_b
     need(len(matches)==1,'One original source action required');definition=matches[0]['definition']
     need(C.digest(definition)==source_action_identity and definition['parent_frame_sha256']==frame_ref['sha256']
         and definition['parent_frame_content_sha256']==frame_identity,'Original source action identity differs')
-    G.T.checked_action(definition,source_action_identity);source_proof=_certificate(frame,definition)
+    G.T.checked_action(definition,source_action_identity);source_proof=_certificate(frame,definition,operation_cache)
     coset,coset_ref=A._read(coset_bytes,coset_reference,8*1024**2)
     h,reps,permutations,hgenerators=_coset_witness(frame,definition,source_action_identity,source_proof,coset)
     blocks,blocks_ref=A._read(blocks_bytes,blocks_reference,8*1024**2)
@@ -273,7 +275,7 @@ def admit_inventory(*,parent_frame_bytes,parent_frame_reference,source_actions_b
         target=value['definition'];G.T.checked_action(target,identity)
         need(target['parent_frame_sha256']==frame_ref['sha256']and target['parent_frame_content_sha256']==frame_identity
             and target['parent_primitive_basis']==definition['parent_primitive_basis'],'Lift parent witness differs')
-        proof=_certificate(frame,target);_proof_identity(proof);k=_group(target)
+        proof=_certificate(frame,target,operation_cache);_proof_identity(proof);k=_group(target)
         need(all(_member(g,k)for g in hgenerators),'H generators are not contained in K')
         need(tuple(i for i,g in enumerate(reps)if _member(g,k))==key,'K membership differs from the saved base block')
         index=abs(C.det(k[0]))*parent_order/len(k[3])

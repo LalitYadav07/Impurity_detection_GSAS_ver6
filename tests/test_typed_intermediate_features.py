@@ -121,6 +121,26 @@ def test_metadata_admission_has_no_numeric_or_naming_calls(monkeypatch):
     assert I.admit_inventory(**source)['rows']
 
 
+def test_parent_operation_certification_is_cached_only_within_one_inventory(monkeypatch):
+    source=inventory(period=4)
+    frame=json.loads(source['parent_frame_bytes'])
+    key=C.digest([dict(rotation=r,translation=t)for r,t in zip(frame['rotations'],frame['translations'])])
+    original=C.operations;events=[];caches=[]
+    def counted(values,cache=None):
+        if cache is not None and C.digest(values)==key:
+            events.append(key in cache)
+            caches.append(cache)
+        return original(values,cache)
+    monkeypatch.setattr(C,'operations',counted)
+    first=I.admit_inventory(**source)
+    assert events[0] is False and sum(not hit for hit in events)==1
+    assert sum(events)>=len(first['rows'])
+    first_cache=caches[0];events.clear();caches.clear()
+    second=I.admit_inventory(**source)
+    assert events[0] is False and caches[0]is not first_cache
+    assert C.plain(first)==C.plain(second)
+
+
 @pytest.mark.parametrize('field,value',[('complete',False),('unexpanded_base_blocks',[[0]])])
 def test_incomplete_block_owner_rejected(field,value):
     with pytest.raises(ValueError,match='Complete'):I.admit_inventory(**mutate(inventory(),'blocks',lambda v:v.update({field:value})))
