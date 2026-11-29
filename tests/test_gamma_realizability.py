@@ -115,6 +115,20 @@ def test_partial_occupancies_are_supported_when_parent_preserves_them():
     assert len(result['candidates'])==2
 
 
+def test_source_field_binary_precision_is_retained_without_operation_rounding():
+    value=str(F(7,2**59))
+    result=audit([C.E],uiso=[value])
+    assert result['source_fields']['uiso']==(value,)
+
+
+@pytest.mark.parametrize('field,value',[
+    ('uiso',str(2**129)),('uiso',float('nan')),('uiso','-1/10'),
+    ('occupancy','0'),('occupancy','3/2')])
+def test_invalid_or_oversized_source_fields_are_rejected(field,value):
+    with pytest.raises(ValueError):
+        audit([C.E],**{field:[value]})
+
+
 def test_noninvariant_acoustic_weights_rejected():
     r=C.mat([[-1,0,0],[0,-1,0],[0,0,1]])
     args=packet([C.E,r],positions=[(F(1,4),0,0),(F(3,4),0,0)])

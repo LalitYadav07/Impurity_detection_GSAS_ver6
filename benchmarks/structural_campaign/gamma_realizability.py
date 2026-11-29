@@ -143,8 +143,12 @@ def _fields(raw, reference, frame, frame_ref, points):
                  for k in ('species', 'occupancy', 'uiso')), 'One complete field record per site required')
     species = value['species']
     _require(all(isinstance(s, str) and 0 < len(s) <= 64 for s in species), 'Explicit species required')
-    occupancy = tuple(C.q(x) for x in value['occupancy'])
-    uiso = tuple(C.q(x) for x in value['uiso'])
+    # Scalar source fields retain the existing invariant-displacement
+    # contract's exact 128-bit ratios, including binary-float provenance.
+    # The stricter crystallographic-operation denominator cap is not a
+    # source-field precision limit and must not round these values.
+    occupancy = tuple(D._ratio(x) for x in value['occupancy'])
+    uiso = tuple(D._ratio(x) for x in value['uiso'])
     _require(all(0 < x <= 1 for x in occupancy) and all(x >= 0 for x in uiso),
              'Positive fixed occupancies and nonnegative isotropic ADPs required')
     labels = tuple(C.digest([s, o, u]) for s, o, u in zip(species, occupancy, uiso))
