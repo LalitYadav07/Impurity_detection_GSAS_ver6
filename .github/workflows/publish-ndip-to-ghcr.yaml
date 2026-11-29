@@ -204,6 +204,7 @@ jobs:
             export PYTHONPATH="/validation${PYTHONPATH:+:$PYTHONPATH}" RADAR_REQUIRE_STRUCTURAL_NATIVE=1 &&
             python -m pytest -q -o cache_dir=/tmp/pytest-cache \
               /validation/test_stage_recovery.py \
+              /validation/test_tof_variance.py \
               /validation/test_effects.py \
               /validation/test_imported_mode_reset.py \
               /validation/test_imported_mode_recipe_native.py \

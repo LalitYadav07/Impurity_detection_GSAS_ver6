@@ -65,6 +65,7 @@ class NativeReducedProfile:
         from .gpx_index import install_fresh_gpx_index
         install_fresh_gpx_index()
         self.math, self.maps, self.lattice = math, maps, lattice
+        self._profile_driver = math.getPowderProfile
         self.stio = stio
         self.refresh_cell_reflections = bool(refresh_cell_reflections)
         self.complete_background_derivatives=bool(complete_background_derivatives)
@@ -225,7 +226,11 @@ class NativeReducedProfile:
                 zero_observations.append((data,data[1].copy()))
                 data[1]=np.ones_like(data[1])
         try:
-            with self.peak_memo.evaluation(self.math), self.axis_view.evaluation(self.math):
+            from .tof_variance import native_tof_variance_guard
+            tof = any(self.controls.get(':'+str(histograms[n]['hId'])+':histType')=='PNT' for n,_ in self.parts)
+            with native_tof_variance_guard(self.math, context='native reduced profile', owner_check=self._check,
+                    enabled=tof, driver=self._profile_driver), \
+                    self.peak_memo.evaluation(self.math), self.axis_view.evaluation(self.math):
                 residual = self.math.errRefine(values, *args)
         finally:
             for data,observed in zero_observations:data[1]=observed

@@ -194,3 +194,34 @@ def test_unsuccessful_minpack_termination_is_not_published(setup,tmp_path,monkey
             approved={'approved_plan_sha256':'plan','model_signature':'model'})
     assert seen==[('first',0)]
     assert not (tmp_path/'out_first.gpx').exists()
+
+
+@pytest.mark.parametrize('policy',['stop','continue_independent'])
+def test_invalid_total_tof_variance_restores_previous_stage(setup,tmp_path,monkeypatch,policy):
+    source,ctx,seen,plan=setup;plan['failure_policy']=policy
+    calls=[]
+    def widths(pos,alp,bet,sig,gam):calls.append(sig);return sig,1.,1.
+    powder=SimpleNamespace(getWidthsTOF=widths)
+    from types import ModuleType
+    native=ModuleType('owned_native_math');native.G2pwd=powder
+    exec('def getPowderProfile(*args):\n return G2pwd.getWidthsTOF(*args)',native.__dict__)
+    class TOFProject(Project):
+        def histograms(self):return [SimpleNamespace(name='PWDR test',get_wR=lambda:0.,data={'Instrument Parameters':[{'Type':['PNT']},{}]})]
+        def do_refinements(self,steps):
+            bad=self.data['current']=='bad'
+            if bad:self.data['value']+=100
+            native.getPowderProfile(7000.,.1,.2,-1. if bad else 1.,.5)
+            super().do_refinements(steps)
+    monkeypatch.setattr(E,'gsas',lambda:SimpleNamespace(G2Project=TOFProject,__package__=''))
+    monkeypatch.setattr(E.importlib,'import_module',lambda _:SimpleNamespace(Dict2Map=lambda *a:None,G2stMth=native))
+    if policy=='stop':
+        with pytest.raises(E.StageRejected,match='sig=-1.0 at TOF=7000.0'):
+            E.run_plan(source,tmp_path/'out.gpx',plan,approved={'approved_plan_sha256':'plan','model_signature':'model'})
+        assert json.loads((tmp_path/'out.gpx').read_text())['value']==1
+    else:
+        result=E.run_plan(source,tmp_path/'out.gpx',plan,approved={'approved_plan_sha256':'plan','model_signature':'model'})
+        assert [s['status'] for s in result['stages']]==['completed','rejected','completed']
+        assert result['stages'][1]['domain_rejection']['variance']=='-1.0'
+        assert seen==[('first',0),('bad',1),('last',1)]
+    assert powder.getWidthsTOF is widths and -1. not in calls
+    assert not(tmp_path/'out_bad.gpx').exists()

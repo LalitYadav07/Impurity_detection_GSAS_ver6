@@ -18,19 +18,20 @@ def test_zero_observation_forward_call_never_generates_dummy_counts(
     native.complete_background_derivatives=complete_background_derivatives
     data=[np.arange(4.),np.zeros(4),np.ones(4),np.zeros(4),np.zeros(4),np.zeros(4)]
     if array_storage:data=np.array(data)
-    histogram={'Data':data,'Reflection Lists':{}}
+    histogram={'hId':0,'Data':data,'Reflection Lists':{}}
     native.histo_phases=[{'PWDR test':histogram},{},{},{}]
     native.parts=[('PWDR test',slice(None))];native.parms={};native.vary=[]
     native.maps=SimpleNamespace(Dict2Map=lambda p:None,GetDependentVars=lambda:[])
     native._constraint_signature=module.constraint_state_signature(native.maps)
     native._reflection_cell_keys=[];native._reflection_cell_signature=()
-    native.refresh_cell_reflections=False;native.histdict={};native.controls={};native.pawley={}
+    native.refresh_cell_reflections=False;native.histdict={};native.controls={':0:histType':'PNC'};native.pawley={}
     native.counts=np.zeros(4);native.factor=np.ones(4);native.numerical_indices=[]
     def err(values,*args):
         assert np.any(data[1]),'Native dummy-data branch must never be entered'
         data[3][:]=np.arange(4.)+2
         return np.zeros(4)
-    native.math=SimpleNamespace(errRefine=err,dervRefine=lambda *args:np.zeros((0,4)))
+    native.math=SimpleNamespace(errRefine=err,dervRefine=lambda *args:np.zeros((0,4)),getPowderProfile=lambda *args:None)
+    native._profile_driver=native.math.getPowderProfile
     module._active=native
     first,jac=native.profile([],jacobian=True)
     np.testing.assert_array_equal(data[1],np.zeros(4))
@@ -45,14 +46,15 @@ def test_observations_are_restored_even_when_native_profile_fails():
     native.peak_memo=NativePeakMemo()
     native.axis_view=NativeUnmaskedAxisView(False)
     data=[np.arange(2.),np.zeros(2),np.ones(2),np.zeros(2),np.zeros(2),np.zeros(2)]
-    native.histo_phases=[{'PWDR test':{'Data':data,'Reflection Lists':{}}},{},{},{}]
+    native.histo_phases=[{'PWDR test':{'hId':0,'Data':data,'Reflection Lists':{}}},{},{},{}]
     native.parts=[('PWDR test',slice(None))];native.parms={};native.vary=[]
     native.maps=SimpleNamespace(Dict2Map=lambda p:None);native._reflection_cell_keys=[]
     native._constraint_signature=module.constraint_state_signature(native.maps)
     native._reflection_cell_signature=();native.refresh_cell_reflections=False
-    native.histdict={};native.controls={};native.pawley={}
+    native.histdict={};native.controls={':0:histType':'PNC'};native.pawley={}
     def fail(*args):raise ValueError('native calculation failed')
-    native.math=SimpleNamespace(errRefine=fail);module._active=native
+    native.math=SimpleNamespace(errRefine=fail,getPowderProfile=lambda *args:None);module._active=native
+    native._profile_driver=native.math.getPowderProfile
     with pytest.raises(ValueError,match='native calculation'):native.profile([])
     np.testing.assert_array_equal(data[1],np.zeros(2))
 

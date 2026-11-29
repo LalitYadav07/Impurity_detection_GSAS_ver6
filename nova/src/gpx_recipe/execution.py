@@ -380,17 +380,27 @@ def run_plan(source, output, plan, *, approved=None, preview=False):
                     project.data.setdefault("Covariance", {}).setdefault("data", {})["freshCOV"] = False
                     project.save()
                     native_main=importlib.import_module((G2.__package__+"." if G2.__package__ else "")+"GSASIIstrMain")
+                    from .live.tof_variance import native_tof_variance_guard, InvalidTOFVariance
+                    tof=any(h.data['Instrument Parameters'][0]['Type'][0]=='PNT' for h in project.histograms())
                     method=project.data.get('Controls',{}).get('data',{}).get('deriv type')
                     maximum=stage.get('max_function_evaluations')
                     if maximum is not None and method not in NUMERICAL_METHODS:
                         raise ValueError('The configured minimizer cannot enforce the reviewed evaluation budget')
                     project.data['Covariance']['data'].get('Rvals',{}).pop('radar_native_solver_termination',None)
                     project.data['Covariance']['data'].get('Rvals',{}).pop('radar_native_evaluation_budget',None)
-                    with residual_budget(native_main,maximum) as budget, observe_leastsq(native_main) as termination:
+                    with native_tof_variance_guard(getattr(native_main,'G2stMth',None), context='recipe stage '+stage['id'], enabled=tof) as variance_guard, \
+                            residual_budget(native_main,maximum) as budget, observe_leastsq(native_main) as termination:
+                        row['total_TOF_variance_guard']=variance_guard
                         row['native_evaluation_budget']=budget
                         row['native_solver_termination']=termination
                         try:
                             project.do_refinements([{}])
+                        except InvalidTOFVariance as exc:
+                            row.update(status='rejected',domain_rejection=exc.diagnostic,
+                                       rollback='previous_checkpoint_restored')
+                            shutil.copy2(rollback,output)
+                            project=G2.G2Project(gpxfile=str(output))
+                            raise StageRejected(str(exc)) from exc
                         except EvaluationBudgetExceeded as exc:
                             raise StageRejected(str(exc)) from exc
                     if budget['exhausted']:

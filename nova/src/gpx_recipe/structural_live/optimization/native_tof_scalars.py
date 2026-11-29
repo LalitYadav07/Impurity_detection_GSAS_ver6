@@ -139,11 +139,18 @@ class NativeTOFScalars:
             for i in range(r.shape[1]):
                 lorenz=angle*r[4,i]**4
                 r[11,i]*=volume*lorenz
-        _,low,high=n.math.G2pwd.getWidthsTOF(r[5],r[12],r[13],r[6],r[7])
+        # Vectorization may evaluate an unused suffix beyond the native break.
+        # Keep its arithmetic warning local; validate every actually visited
+        # prefix row, including an invalid value that itself causes the break.
+        with np.errstate(invalid='ignore'):
+            _,low,high=n.math.G2pwd.getWidthsTOF(r[5],r[12],r[13],r[6],r[7])
         axis=s.fast.x[s.fast.slice]
         begin=np.searchsorted(axis,r[5]-low);end=np.searchsorted(axis,r[5]+high)
         stops=np.flatnonzero((begin==end)&((begin+end)!=0))
         stop=int(stops[0]) if len(stops) else len(begin)
+        from ...live.tof_variance import require_positive_total_variance
+        visited=min(stop+1,len(begin))
+        require_positive_total_variance(r[6,:visited],r[5,:visited],context='native TOF scalar collection')
         active=np.flatnonzero((np.arange(len(begin))<stop)&(begin<end))
         parameters=np.column_stack([r[i] for i in (5,12,13,6,7)])
         if not np.isfinite(parameters).all():
