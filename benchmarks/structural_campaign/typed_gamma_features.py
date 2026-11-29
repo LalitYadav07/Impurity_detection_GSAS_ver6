@@ -27,30 +27,36 @@ class TypedGammaCatalogue(F.FeatureCatalogue):
 
     def check(self):
         super().check()
-        source = self.metadata.get('typed_gamma_provenance')
-        _require(source is not None and set(source) == {'schema', 'parent_frame', 'enumeration',
-            'enumeration_identity', 'type_audit', 'rows', 'owner_authentication', 'sg_classification'}, 'Typed Gamma provenance required')
-        _require(source['schema'] == PROVENANCE_SCHEMA
-            and source['parent_frame'] == self.metadata['parent_frame_reference']
-            and source['sg_classification'] == 'independent_operator_type'
-            and source['owner_authentication'] == 'caller_required', 'Typed Gamma parent/provenance differs')
-        for name in ('parent_frame', 'enumeration', 'type_audit'):
-            C._ref(source[name])
-        C._sha(source['enumeration_identity'])
-        rows = source['rows']
-        _require(1 <= len(rows) <= F.MAX_ACTIONS, 'Bounded typed action provenance required')
-        provenance = {}
-        for row in rows:
-            _require(set(row) == {'action_identity', 'group', 'naming_identity'}, 'Typed action provenance fields differ')
-            identity = C._sha(row['action_identity']); C._sha(row['naming_identity'])
-            _require(identity not in provenance, 'Duplicate typed action provenance')
-            provenance[identity] = C.group_key(row['group'])
-        actions = {a.key[1]: a for a in self.actions}
-        _require(set(provenance) <= set(actions), 'Typed action lost from numeric catalogue')
-        for identity, group in provenance.items():
-            _require(actions[identity].group == group, 'Typed group disagrees with numeric action')
+        provenance = check_gamma_provenance(self)
         _require(all(a.aliases or a.key[1] in provenance for a in self.actions),
             'Coarse-only action has no typed provenance')
+
+
+def check_gamma_provenance(self):
+    """Validate unchanged Gamma provenance for a possibly extended carrier."""
+    source = self.metadata.get('typed_gamma_provenance')
+    _require(source is not None and set(source) == {'schema', 'parent_frame', 'enumeration',
+        'enumeration_identity', 'type_audit', 'rows', 'owner_authentication', 'sg_classification'}, 'Typed Gamma provenance required')
+    _require(source['schema'] == PROVENANCE_SCHEMA
+        and source['parent_frame'] == self.metadata['parent_frame_reference']
+        and source['sg_classification'] == 'independent_operator_type'
+        and source['owner_authentication'] == 'caller_required', 'Typed Gamma parent/provenance differs')
+    for name in ('parent_frame', 'enumeration', 'type_audit'):
+        C._ref(source[name])
+    C._sha(source['enumeration_identity'])
+    rows = source['rows']
+    _require(1 <= len(rows) <= F.MAX_ACTIONS, 'Bounded typed action provenance required')
+    provenance = {}
+    for row in rows:
+        _require(set(row) == {'action_identity', 'group', 'naming_identity'}, 'Typed action provenance fields differ')
+        identity = C._sha(row['action_identity']); C._sha(row['naming_identity'])
+        _require(identity not in provenance, 'Duplicate typed action provenance')
+        provenance[identity] = C.group_key(row['group'])
+    actions = {a.key[1]: a for a in self.actions}
+    _require(set(provenance) <= set(actions), 'Typed action lost from numeric catalogue')
+    for identity, group in provenance.items():
+        _require(actions[identity].group == group, 'Typed group disagrees with numeric action')
+    return set(provenance)
 
 
 def _naming(naming, definition, identity, frame_bytes, frame_ref):
