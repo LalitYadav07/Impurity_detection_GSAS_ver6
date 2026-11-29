@@ -14,7 +14,9 @@ import uuid
 import numpy as np
 
 SCHEMA = 'radar-cached-training-checkpoint/v1'
+STEP_OFFSET_SCHEMA = 'radar-cached-training-checkpoint/v2-step-offsets'
 MAX_BYTES = 128 * 1024**2
+MAX_EXACT_STEP = 2**24
 
 
 def digest(value):
@@ -98,16 +100,41 @@ def fingerprint(model,optimizer):
     return digest(_capture(model,optimizer)[1])
 
 
-def save(directory, model, optimizer, *, completed_updates, contract, schedule):
+def _step_offsets(offsets, names, completed_updates):
+    """Explicit optimizer history at continuation step zero, never inferred."""
+    if offsets is None:
+        return None
+    if (type(offsets) is not dict or set(offsets) != set(names)
+            or any(type(k) is not str or type(v) is not int or v < 0
+                   or v + completed_updates > MAX_EXACT_STEP for k, v in offsets.items())):
+        raise ValueError('Exact nonnegative step offsets for every optimizer parameter required')
+    return {name: offsets[name] for name in names}
+
+
+def save(directory, model, optimizer, *, completed_updates, contract, schedule,
+         step_offsets=None):
+    """Save a committed update; explicit offsets support newly unfrozen layers.
+
+    The default retains the original v1 contract. A v2 continuation declares
+    each parameter's pre-existing Adam history: e.g. head=6000, new tail=0.
+    Offsets do not alter optimizer state or reset its bias-correction counters.
+    """
     import torch
     if type(completed_updates)is not int or completed_updates<0:raise ValueError('Committed nonnegative update index required')
     if not isinstance(schedule,np.ndarray) or schedule.dtype!=np.int64 or schedule.ndim!=2 or not 0<=completed_updates<=len(schedule):
         raise ValueError('Exact int64 complete schedule required')
     _atom(contract)
     arrays,state=_capture(model,optimizer)
-    for values in optimizer.state.values():
+    names = [name for group in state['groups'] for name in group['names']]
+    offsets = _step_offsets(step_offsets, names, completed_updates)
+    if offsets is not None and any(completed_updates + offsets[name] > 0
+                                   and name not in state['optimizer'] for name in names):
+        raise ValueError('Positive optimizer history requires saved AdamW state')
+    by_id = {id(parameter): name for name, parameter in model.named_parameters()}
+    for parameter,values in optimizer.state.items():
         step=values.get('step')
-        if step is None or step.numel()!=1 or float(step)!=completed_updates:
+        expected = completed_updates + (offsets[by_id[id(parameter)]] if offsets is not None else 0)
+        if step is None or step.numel()!=1 or float(step)!=expected:
             raise ValueError('AdamW step differs from committed schedule index')
     schedule_signature=_signature(schedule)
     directory=Path(directory)
@@ -119,10 +146,12 @@ def save(directory, model, optimizer, *, completed_updates, contract, schedule):
         with data.open('xb') as stream:
             np.savez(stream,**arrays);stream.flush();os.fsync(stream.fileno())
         if data.stat().st_size>MAX_BYTES:raise ValueError('Checkpoint byte bound exceeded')
-        header=dict(schema=SCHEMA,complete=True,completed_updates=completed_updates,contract=_atom(contract),
+        header=dict(schema=SCHEMA if offsets is None else STEP_OFFSET_SCHEMA,complete=True,completed_updates=completed_updates,contract=_atom(contract),
             schedule=schedule_signature,state=state,state_sha256=digest(state),
             arrays=dict(path='arrays.npz',bytes=data.stat().st_size,sha256=hashlib.sha256(data.read_bytes()).hexdigest()),
             torch_version=torch.__version__)
+        if offsets is not None:
+            header['optimizer_step_offsets'] = offsets
         with (staging/'state.json').open('x') as stream:
             json.dump(header,stream,sort_keys=True,indent=2,allow_nan=False);stream.write('\n');stream.flush();os.fsync(stream.fileno())
         _sync_directory(staging)
@@ -134,17 +163,26 @@ def save(directory, model, optimizer, *, completed_updates, contract, schedule):
     return header
 
 
-def restore(directory,model,optimizer,*,contract,schedule):
+def restore(directory,model,optimizer,*,contract,schedule,step_offsets=None):
     import torch
     directory=Path(directory)
     if directory.is_symlink()or directory.name.startswith('.')or'.pending-'in directory.name:
         raise ValueError('Only a published checkpoint directory is admissible')
     header=json.loads((directory/'state.json').read_bytes())
-    if (header.get('schema')!=SCHEMA or header.get('complete')is not True
+    expected_schema = SCHEMA if step_offsets is None else STEP_OFFSET_SCHEMA
+    if (header.get('schema')!=expected_schema or header.get('complete')is not True
             or header['contract']!=_atom(contract) or header['schedule']!=_signature(schedule)
             or type(header['completed_updates'])is not int or not 0<=header['completed_updates']<=len(schedule)
             or header['state_sha256']!=digest(header['state'])):
         raise ValueError('Checkpoint contract/schedule/commit differs')
+    state = header['state']
+    names = [name for group in state['groups'] for name in group['names']]
+    offsets = _step_offsets(step_offsets, names, header['completed_updates'])
+    saved_offsets = (_step_offsets(header.get('optimizer_step_offsets'), names,
+                                   header['completed_updates']) if offsets is not None else None)
+    if ((offsets is None and 'optimizer_step_offsets' in header)
+            or (offsets is not None and saved_offsets != offsets)):
+        raise ValueError('Checkpoint optimizer step offsets differ')
     ref=header['arrays'];path=directory/ref['path']
     if ref['path']!='arrays.npz' or path.is_symlink() or ref['bytes']>MAX_BYTES:
         raise ValueError('Confined bounded checkpoint required')
@@ -159,7 +197,7 @@ def restore(directory,model,optimizer,*,contract,schedule):
         if set(value)=={'tensor'}:return torch.from_numpy(arrays[value['tensor']].copy())
         if set(value)=={'metadata'}:return _unatom(value['metadata'])
         raise ValueError('Malformed checkpoint value')
-    state=header['state'];current=model.state_dict();incoming={k:unpack(v)for k,v in state['model'].items()}
+    current=model.state_dict();incoming={k:unpack(v)for k,v in state['model'].items()}
     if set(current)!=set(incoming):raise ValueError('Model inventory differs')
     for k,v in current.items():
         n=incoming[k]
@@ -176,10 +214,17 @@ def restore(directory,model,optimizer,*,contract,schedule):
             raise ValueError('Optimizer parameter order/settings differ')
         ids.update(zip(names,indices['params']))
     if not set(state['optimizer'])<=set(ids):raise ValueError('Unknown optimizer parameter state')
+    if offsets is not None and any(header['completed_updates'] + offsets[name] > 0
+                                   and name not in state['optimizer'] for name in ids):
+        raise ValueError('Positive optimizer history requires saved AdamW state')
     restored={ids[name]:{k:unpack(v)for k,v in values.items()}for name,values in state['optimizer'].items()}
-    for index,values in restored.items():
+    for name,index in ids.items():
+        if index not in restored:
+            continue
+        values=restored[index]
         if set(values)-{'step','exp_avg','exp_avg_sq','max_exp_avg_sq'}:raise ValueError('Unknown AdamW state')
-        if 'step' not in values or values['step'].numel()!=1 or float(values['step'])!=header['completed_updates']:
+        expected = header['completed_updates'] + (offsets[name] if offsets is not None else 0)
+        if 'step' not in values or values['step'].numel()!=1 or float(values['step'])!=expected:
             raise ValueError('AdamW step differs from committed schedule index')
     rng=unpack(state['torch_rng'])
     if rng.dtype!=torch.uint8 or rng.ndim!=1:raise ValueError('Exact CPU RNG bytes required')
