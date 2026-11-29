@@ -88,14 +88,20 @@ def test_exact_transport_copy_retains_original_and_current_refs():
     assert g and v>0
 
 
-@pytest.mark.parametrize('probe,identity,array_hash',[
-    ('PXC','9d699ffc3ea546d4983fe5eee41ad39a33903f44d8d59d11068a11ba1fd5582c','b1d9aadb44049c24dbc442f47e979bc6272fca0cc5de53b320b2d29960dcb305'),
-    ('PNT','79f4e7212ed6ddd84524b7e55a2d9bae820039fbfd5de67fd869a4de6f94b48d','4b26af1ecb6cc3f2435734c2bef5a528483bcdeb12ad26f96ebbac792c493811'),
-    ('PNC','a82faae38f247e40a5f08c42ce864a787be63020e78873f47cdd1cf309bbbc9f','ef2d2370384e4c67966faa08e447705d66cc5598a1016eb068a79fee7c381578')])
-def test_no_evidence_legacy_vectors_and_context_hashes_unchanged(probe,identity,array_hash):
-    r=F.compile_features(**inputs(probe=probe));assert r.identity==identity
-    assert hashlib.sha256(r.parent_features.tobytes()).hexdigest()==array_hash
-    assert 'source_metric'not in r.metadata
+@pytest.mark.parametrize('probe',['PXC','PNT','PNC'])
+def test_no_evidence_legacy_vectors_and_context_hashes_unchanged(probe):
+    import importlib.util,sys
+    fixture=Path(__file__).parent/'fixtures/coarse_parent_features_abab492.py'
+    raw=fixture.read_bytes()
+    assert hashlib.sha256(raw).hexdigest()=='c31fd3c3d96aeec126761420991fdbe8973b4cac10bac531852a6573b907742f'
+    name='benchmarks.structural_campaign._legacy_metric_test'
+    spec=importlib.util.spec_from_file_location(name,fixture)
+    old=importlib.util.module_from_spec(spec);sys.modules[name]=old;spec.loader.exec_module(old)
+    args=inputs(probe=probe);before=old.compile_features(**args);after=F.compile_features(**args)
+    assert after.identity==before.identity and after.context_key==before.context_key
+    assert after.parent_features.tobytes()==before.parent_features.tobytes()
+    assert F.C.plain(F._record(after))==F.C.plain(old._record(before))
+    assert 'source_metric'not in after.metadata
 
 
 def test_typed_gamma_preserves_certified_parent_context():

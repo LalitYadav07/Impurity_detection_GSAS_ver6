@@ -1,0 +1,6 @@
+{
+  "legacy_F_sha256": "c31fd3c3d96aeec126761420991fdbe8973b4cac10bac531852a6573b907742f",
+  "original_assertion_source": "@pytest.mark.parametrize('probe,identity,array_hash',[\n    ('PXC','9d699ffc3ea546d4983fe5eee41ad39a33903f44d8d59d11068a11ba1fd5582c','b1d9aadb44049c24dbc442f47e979bc6272fca0cc5de53b320b2d29960dcb305'),\n    ('PNT','79f4e7212ed6ddd84524b7e55a2d9bae820039fbfd5de67fd869a4de6f94b48d','4b26af1ecb6cc3f2435734c2bef5a528483bcdeb12ad26f96ebbac792c493811'),\n    ('PNC','a82faae38f247e40a5f08c42ce864a787be63020e78873f47cdd1cf309bbbc9f','ef2d2370384e4c67966faa08e447705d66cc5598a1016eb068a79fee7c381578')])\ndef test_no_evidence_legacy_vectors_and_context_hashes_unchanged(probe,identity,array_hash):\n    r=F.compile_features(**inputs(probe=probe));assert r.identity==identity\n    assert hashlib.sha256(r.parent_features.tobytes()).hexdigest()==array_hash\n    assert 'source_metric'not in r.metadata\n",
+  "scope": "Historical macOS arm64 synthetic receipts; not a universal cross-runtime byte expectation",
+  "source_commit": "abab49275ba1808ab043914e2548778e4d902f72"
+}
