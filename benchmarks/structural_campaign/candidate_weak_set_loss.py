@@ -10,6 +10,47 @@ from .parent_candidate_contract import group_key, _sha, MAX_SOURCES
 MAX_CANDIDATES = MAX_SOURCES + 3
 
 
+def _loop_group_scores(working, rows):
+    """Original reducer, also retained for devices not yet qualified below."""
+    import torch
+    return torch.stack([torch.logsumexp(working[:, ids], dim=1)-math.log(len(ids))
+                        for ids in rows], dim=1)
+
+
+def _group_scores(working, rows):
+    """Bounded CPU segmented log-mean-exp; duplicate handling stays upstream."""
+    import torch
+    if working.device.type != 'cpu':
+        return _loop_group_scores(working, rows)
+    columns = [j for group in rows for j in group]
+    segments = [i for i, group in enumerate(rows) for _ in group]
+    index = torch.tensor(segments, dtype=torch.long, device=working.device)[None, :].expand(len(working), -1)
+    values = working.index_select(1, torch.tensor(columns, dtype=torch.long, device=working.device))
+    # The shift is a numerical stabilizer, not a learned operation. Detaching
+    # it preserves the logsumexp derivative, including exact maximum ties.
+    maximum = working.new_full((len(working), len(rows)), -torch.inf)
+    maximum.scatter_reduce_(1, index, values.detach(), reduce='amax', include_self=True)
+    total = working.new_zeros(maximum.shape).scatter_add(1, index, torch.exp(values-maximum.gather(1, index)))
+    count = working.new_tensor([len(group) for group in rows])
+    return maximum + torch.log(total) - torch.log(count)[None, :]
+
+
+def _loop_target_losses(grouped, denominator, targets):
+    import torch
+    return torch.stack([denominator[i]-torch.logsumexp(grouped[i, ids], dim=0)
+                        for i, ids in enumerate(targets)])
+
+
+def _target_losses(grouped, denominator, targets):
+    import torch
+    if grouped.device.type != 'cpu':
+        return _loop_target_losses(grouped, denominator, targets)
+    selected = torch.zeros(grouped.shape, dtype=torch.bool, device=grouped.device)
+    for i, ids in enumerate(targets):
+        selected[i, ids] = True
+    return denominator-torch.logsumexp(grouped.masked_fill(~selected, -torch.inf), dim=1)
+
+
 def group_balanced_nll(scores,candidate_ids,candidate_groups,targets,*,row_parent_ids,coverage_all,sample_weight=None):
     """Return per-row loss and canonical group scores.
 
@@ -50,16 +91,15 @@ def group_balanced_nll(scores,candidate_ids,candidate_groups,targets,*,row_paren
         else:representatives[identity]=j;assignments[identity]=group
     groups={}
     for identity in sorted(representatives):groups.setdefault(assignments[identity],[]).append(representatives[identity])
-    keys=tuple(sorted(groups));values=[]
-    for key in keys:
-        ids=groups[key];values.append(torch.logsumexp(working[:,ids],dim=1)-math.log(len(ids)))
-    grouped=torch.stack(values,dim=1);denominator=torch.logsumexp(grouped,dim=1);losses=[]
+    keys=tuple(sorted(groups))
+    grouped=_group_scores(working,[groups[key]for key in keys]);denominator=torch.logsumexp(grouped,dim=1)
     lookup={k:j for j,k in enumerate(keys)}
+    target_columns=[]
     for i,target in enumerate(targets):
         wanted=tuple(sorted(set(group_key(k)for k in target)))
         if not wanted or any(k not in lookup for k in wanted):raise ValueError('Known compatibility set is absent from catalogue')
-        ids=[lookup[k]for k in wanted];losses.append(denominator[i]-torch.logsumexp(grouped[i,ids],dim=0))
-    loss=torch.stack(losses)
+        target_columns.append([lookup[k]for k in wanted])
+    loss=_target_losses(grouped,denominator,target_columns)
     if not bool(torch.isfinite(loss).all()):raise ValueError('Loss exceeds finite arithmetic range')
     if sample_weight is None:weight=torch.ones(b,dtype=torch.float64,device=scores.device)
     else:
