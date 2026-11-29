@@ -70,6 +70,23 @@ def test_shared_exactly_three_curve_encoder_and_ragged_output():
     assert S.description()['encoder_features'] == 128
 
 
+@pytest.mark.parametrize('sites', [9, 128])
+def test_larger_parent_forward_and_backward_are_finite(sites):
+    cat = F.compile_features(**feature_inputs(positions=[[f'{i}/{sites}', 0, 0] for i in range(sites)]))
+    m = model().train(); x, mask = curves(1)
+    out = m(x, mask, row_contexts=[cat.context_key], catalogues={cat.context_key:cat})
+    loss = S.weak_loss(out, [[(1, 3, 1)]])['weighted_mean']; loss.backward()
+    assert torch.isfinite(loss) and m.parent_encoder[0].in_features == 1411
+    assert all(torch.isfinite(p.grad).all() for p in m.parameters() if p.grad is not None)
+
+
+def test_v1_checkpoint_semantics_cannot_load_into_v2():
+    m = model(); state = m.state_dict()
+    state['_extra_state'] = dict(state['_extra_state'], architecture='three-curve-chunked-coarse-action/research-v1')
+    with pytest.raises(ValueError, match='semantics differ'):
+        model().load_state_dict(state, strict=True)
+
+
 def test_chunked_scores_loss_and_parameter_gradients_match_all_at_once():
     cat = expanded(67); left = model().train(); right = model().train()
     right.load_state_dict(left.state_dict(), strict=True)

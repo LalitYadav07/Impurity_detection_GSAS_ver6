@@ -51,6 +51,45 @@ def test_complete_action_features_keep_all_records_and_probe():
     assert not result.metadata['trained']
 
 
+@pytest.mark.parametrize('sites', [9, 20, 28, 128])
+def test_linear_parent_representation_accepts_bounded_larger_site_counts(sites):
+    result = F.compile_features(**inputs(positions=[[f'{i}/{sites}', 0, 0] for i in range(sites)]))
+    assert result.parent_features.shape == (1411,) and len(result.actions) == 2
+    assert result.parent_features[127] == sites / 8
+    assert result.metadata['max_parent_sites'] == 128 and F.D.MAX_SITES == 8
+
+
+def test_parent_above128_remains_explicitly_unscored():
+    result = F.compile_features(**inputs(positions=[[f'{i}/129', 0, 0] for i in range(129)]))
+    assert result.parent_features is None and not result.actions
+    assert len(result.unscored) == 2 and all('up to128' in r['reason'] for r in result.unscored)
+
+
+def test_small_parent_prefix_preserves_original_fine_descriptor_values():
+    args = inputs(); frame = __import__('json').loads(args['parent_frame_bytes'])
+    fields = __import__('json').loads(args['parent_fields_bytes'])['fields']
+    row = __import__('json').loads(args['catalogue_bytes'])['candidates'][0]
+    _, chart = F.A._metadata(row, args['parent_frame_reference'])
+    atom = dict(source_positions=frame['positions'], source_species=fields['species'],
+        source_occupancy=fields['occupancy'], source_uiso=fields['uiso'], lattice_rows=frame['lattice'],
+        exact_combined_basis=[[] for _ in range(6)], parent_dimensions=0)
+    prior, _, _ = F.D._numeric(dict(atomic=atom, metric=dict(exact_combined_basis=[[] for _ in range(6)],
+        parent_dimensions=0), chart=chart))
+    result = F.compile_features(**args)
+    assert prior.shape == (208,) and np.array_equal(result.parent_features[:208], prior)
+    assert np.count_nonzero(result.parent_features[208:-3]) == 0
+    assert result.parent_features[-3:].tolist() == [0, 1, 0]
+
+
+def test_larger_parent_site_permutation_retains_canonical_numeric_values():
+    positions = [[f'{i}/20', 0, 0] for i in range(20)]
+    a = F.compile_features(**inputs(positions=positions))
+    b = F.compile_features(**inputs(positions=list(reversed(positions))))
+    assert a.context_key != b.context_key
+    assert np.array_equal(a.parent_features, b.parent_features)
+    assert all(np.array_equal(x.values, y.values) for x, y in zip(a.actions, b.actions))
+
+
 def test_child_origin_phases_distinguish_parent_translation_domains():
     a = dict(number=2, basis_rows=[[3, 0, 0], [0, 1, 0], [0, 0, 1]], origin=[0, 0, 0], operations=[op(), op(NEG)])
     b = deepcopy(a); b['origin'] = [1, 0, 0]

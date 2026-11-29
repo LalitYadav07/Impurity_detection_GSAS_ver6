@@ -13,14 +13,18 @@ from . import coarse_candidate_action_contract as A
 from . import static_candidate_descriptors as D
 from . import invariant_displacement_contract as I
 
-SCHEMA = 'radar-coarse-action-numeric-features/v1'
+SCHEMA = 'radar-coarse-action-numeric-features/v2-128-parent-sites'
+PARENT_FEATURE_SCHEMA = 'radar-coarse-parent-fields/v2-128-sites'
 PROBE_SCHEMA = 'radar-source-bound-probe-context/v1'
 PARENT_SCHEMA = 'radar-source-bound-parent-reference/v1'
 MAX_ACTIONS = A.MAX_RECORDS
 MAX_OPERATIONS = C.MAX_OPS
 ACTION_WIDTH = 32
 OPERATION_WIDTH = 15
-PARENT_WIDTH = D.PARENT_WIDTH + 3
+MAX_PARENT_SITES = 128
+PARENT_PREFIX_WIDTH = 128
+SITE_COUNT_SCALE = 8
+PARENT_WIDTH = PARENT_PREFIX_WIDTH + D.SITE_WIDTH * MAX_PARENT_SITES + 3
 PROBES = ('PXC', 'PNT', 'PNC')
 
 
@@ -77,8 +81,8 @@ def probe_context(probe_bytes, probe_reference, source_bytes, source_reference, 
 def _parent_vector(frame, record, parent_reference):
     points = [C.mod(C.vec(x)) for x in frame['positions']]
     n = len(points)
-    if not 1 <= n <= D.MAX_SITES or len(set(points)) != n:
-        raise D.UnsupportedDescriptor('Only small distinct-site parents are currently represented')
+    if not 1 <= n <= MAX_PARENT_SITES or len(set(points)) != n:
+        raise D.UnsupportedDescriptor('Only up to128 distinct-site parents are currently represented')
     if (set(record) != {'schema', 'parent_frame', 'source_parent_sha256', 'fields', 'units'}
             or record['schema'] != PARENT_SCHEMA or record['parent_frame'] != parent_reference
             or record['source_parent_sha256'] != frame['source_sha256']
@@ -105,15 +109,15 @@ def _parent_vector(frame, record, parent_reference):
     composition = [float(sum(o for (s, _), o in zip(parsed, occ) if s == element) / total) for element in D.ELEMENTS]
     values = composition + [float(gram[i, j] / np.trace(gram)) for i, j in ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))]
     values += [math.log(np.linalg.det(lattice)), math.log(float(total)),
-               math.log1p(float(sum(o * u for o, u in zip(occ, uiso)) / total)), n / D.MAX_SITES]
+               math.log1p(float(sum(o * u for o, u in zip(occ, uiso)) / total)), n / SITE_COUNT_SCALE]
     order = sorted(range(n), key=lambda i: (points[i], species[i], occ[i], uiso[i]))
     for i in order:
         element, charge = parsed[i]
         values += [(D.ELEMENTS.index(element) + 1) / len(D.ELEMENTS), charge / len(D.ELEMENTS),
                    float(occ[i]), math.log1p(float(uiso[i]))]
         values += [f(2 * math.pi * float(x)) for x in points[i] for f in (math.sin, math.cos)]
-    values += [0.] * (D.SITE_WIDTH * (D.MAX_SITES - n))
-    return _array(values, (D.PARENT_WIDTH,))
+    values += [0.] * (D.SITE_WIDTH * (MAX_PARENT_SITES - n))
+    return _array(values, (PARENT_WIDTH - 3,))
 
 
 def _action_values(definition):
@@ -237,7 +241,8 @@ def compile_features(*, catalogue_bytes, catalogue_reference, parent_frame_bytes
             actions.append(ActionFeatures((inventory.parent_id, action.identity), action.declared_groups[0],
                                           values, operations, action.artifact_identities))
     meta = C.freeze(dict(catalogue_reference=catalogue_reference, parent_frame_reference=parent_frame_reference,
-        parent_fields_reference=field_ref, parent_feature_schema=D.SCHEMA, probe=probe_meta,
+        parent_fields_reference=field_ref, parent_feature_schema=PARENT_FEATURE_SCHEMA,
+        max_parent_sites=MAX_PARENT_SITES, site_count_scale=SITE_COUNT_SCALE, probe=probe_meta,
         fine_record_ids=[r['identity'] for r in inventory.source_catalogue['candidates']],
         fine_mode_identities=[dict(artifact_identity=r['identity'], static_identity=r['static_descriptor_identity'], declared_group=r['coarse_group'],
             mode_identity=r['metadata']['mode_identity']) for r in inventory.source_catalogue['candidates']],

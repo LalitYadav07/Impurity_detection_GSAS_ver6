@@ -11,7 +11,7 @@ from . import coarse_action_features as F
 from . import hierarchical_pair_encoder as H
 from . import ragged_candidate_ranker as R
 
-ARCHITECTURE = 'three-curve-chunked-coarse-action/research-v1'
+ARCHITECTURE = 'three-curve-chunked-coarse-action/research-v2-128-parent-sites'
 CHUNK_ACTIONS = 32
 MAX_ROWS = R.MAX_ROWS
 
@@ -57,6 +57,8 @@ def network(contract):
             return dict(architecture=ARCHITECTURE, input_contract_identity=self._input_identity,
                 features_schema=F.SCHEMA, parent_schema=F.PARENT_SCHEMA, probe_schema=F.PROBE_SCHEMA,
                 action_schema=F.A.SCHEMA, max_actions=F.MAX_ACTIONS,
+                parent_feature_schema=F.PARENT_FEATURE_SCHEMA, max_parent_sites=F.MAX_PARENT_SITES,
+                site_count_scale=F.SITE_COUNT_SCALE,
                 semantics='observed_weak_group_compatibility_not_physical_absence')
 
         def set_extra_state(self, state):
@@ -151,6 +153,7 @@ def weak_loss(batch, targets, *, sample_weight=None):
 def description():
     return dict(architecture=ARCHITECTURE, channels=3, encoder_features=H.FEATURES,
         candidate_chunk=CHUNK_ACTIONS, max_actions=F.MAX_ACTIONS, static_dropout=False,
+        max_parent_sites=F.MAX_PARENT_SITES, parent_features=F.PARENT_WIDTH,
         normalization='complete per-context coarse groups, after all chunks',
         probe_context='source-bound explicit PXC/PNT/PNC; not inferred from parent identity',
         training_admitted=False, accuracy_qualified=False, cross_probe_generalization=False)
