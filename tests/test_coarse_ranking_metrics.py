@@ -79,3 +79,11 @@ def test_zero_weight_and_excluded_rows_do_not_change_baseline():
     rows = [row('a', [G[0]]), row('b', [G[1]], weight=0), row('c', [G[2]], effective=-1)]
     np.testing.assert_array_equal(train_frequency_baseline(rows, {'p': G}, alpha=0)['p']['probabilities'], [1., 0., 0.])
     with pytest.raises(ValueError): train_frequency_baseline(rows[1:], {'p': G}, alpha=0)
+
+
+def test_target_count_is_bounded_before_duplicate_collapse():
+    targets = [G[0]] * 4100
+    with pytest.raises(ValueError, match='Bounded nonempty'):
+        summarize_probabilities(np.array([[1., 0., 0.]]), G, [targets])
+    with pytest.raises(ValueError, match='Bounded nonempty'):
+        train_frequency_baseline([row('a', targets)], {'p': G}, alpha=0)

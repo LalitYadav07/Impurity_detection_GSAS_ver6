@@ -27,8 +27,8 @@ def _groups(values):
 
 
 def _targets(values, groups):
-    if not isinstance(values, (list, tuple)) or not values:
-        raise ValueError('Nonempty weak target set required')
+    if not isinstance(values, (list, tuple)) or not 1 <= len(values) <= MAX_GROUPS:
+        raise ValueError('Bounded nonempty weak target set required')
     result = frozenset(group_key(v) for v in values)
     if not result <= groups:
         raise ValueError('Every requested group must be represented; no target dropout')
