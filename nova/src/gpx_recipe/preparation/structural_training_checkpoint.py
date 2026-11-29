@@ -10,6 +10,7 @@ import fcntl
 import hashlib
 import io
 import json
+import math
 import os
 from pathlib import Path
 import stat
@@ -109,6 +110,26 @@ def _state(model,plane):
     return result
 
 
+def _scheduled_learning_rate(initial,minimum,period,completed):
+    """Replay the installed cosine recurrence through the first fixed period.
+
+    Unlike accepting any lower rate, this binds optimizer state to the stated
+    epoch. Ratios in this interval are in [0, 1]; eight base-rate ulps per step
+    conservatively cover arithmetic rounding without accepting a changed
+    schedule. Warmup performs no scheduler steps and requires exact equality.
+    """
+    if (type(initial) is not float or not math.isfinite(initial) or initial<=0
+            or type(minimum) not in (float,int) or not math.isfinite(minimum)
+            or not 0<=minimum<=initial or type(period) is not int or not 1<=period<=1000
+            or type(completed) is not int or not 0<=completed<=period):
+        raise ValueError('A fixed finite cosine learning-rate schedule is required')
+    rate=initial
+    for epoch in range(1,completed+1):
+        rate=((1+math.cos(math.pi*epoch/period))
+              /(1+math.cos(math.pi*(epoch-1)/period))*(rate-minimum)+minimum)
+    return rate,8*completed*math.ulp(initial)
+
+
 def save(directory,run_identity,model,optimizer,scheduler,rng,visited,*,warmup,epochs,
          history,best,selected_epoch,best_key,elapsed_seconds,row_layout=None):
     import torch
@@ -198,16 +219,27 @@ def restore(directory,run_identity,model,optimizer,scheduler,rng,visited,*,epoch
     initial=json.loads(json.dumps(original_groups[0],allow_nan=False));group=groups[0]
     if (not isinstance(group,dict) or set(group)!=set(initial)
             or any(group[k]!=v for k,v in initial.items() if k!='lr')
-            or type(group['lr']) is not float or not 0<group['lr']<=initial['lr']):
+            or type(group['lr']) is not float or not 0<=group['lr']<=initial['lr']):
         raise ValueError('Training checkpoint changed the declared AdamW optimizer')
     initial_scheduler=scheduler.state_dict();schedule=metadata.get('scheduler')
-    dynamic={'last_epoch','_step_count','_last_lr','_is_initial'}
+    dynamic={'last_epoch','_step_count','_last_lr'}
     if (not isinstance(schedule,dict) or set(schedule)!=set(initial_scheduler)
             or any(schedule[k]!=v for k,v in initial_scheduler.items() if k not in dynamic)
+            or type(schedule.get('last_epoch')) is not int
+            or type(schedule.get('_step_count')) is not int
             or schedule.get('last_epoch')!=initial_scheduler['last_epoch']+done
             or schedule.get('_step_count')!=initial_scheduler['_step_count']+done
             or schedule.get('_last_lr')!=[group['lr']]):
         raise ValueError('Training checkpoint changed the declared learning-rate schedule')
+    if (type(scheduler) is not torch.optim.lr_scheduler.CosineAnnealingLR
+            or initial_scheduler['last_epoch']!=0 or initial_scheduler['_step_count']!=1
+            or initial_scheduler['T_max']!=epochs
+            or initial_scheduler['base_lrs']!=[initial['lr']]
+            or initial_scheduler['_last_lr']!=[initial['lr']]):
+        raise ValueError('Training recovery requires the original fixed cosine schedule')
+    expected_lr,roundoff=_scheduled_learning_rate(initial['lr'],initial_scheduler['eta_min'],epochs,done)
+    if abs(group['lr']-expected_lr)>roundoff:
+        raise ValueError('Training checkpoint learning rate differs from its completed epoch')
     # All bytes and fixed code identities pass before any training state is
     # replaced. Random-state decoders are installed numerical APIs, not pickle.
     test_rng=np.random.default_rng();test_rng.bit_generator.state=metadata['numpy_rng']
