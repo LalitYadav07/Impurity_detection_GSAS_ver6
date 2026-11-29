@@ -174,6 +174,8 @@ class Ranker:
     def rank(self,q,intensity,*,background,parent_sha256,instrument_sha256,valid=None,reference=None):
         if (parent_sha256!=self.metadata['parent_sha256'] or instrument_sha256!=self.metadata['instrument_sha256']):
             raise ValueError('This ranker needs its exact prepared parent and instrument context')
+        if background is None:
+            raise ValueError('Structural ranking requires an explicit current-pattern background; supply zeros only when the background is known to be zero')
         fixed_reference=self.metadata['reference_kind']==weights.FIXED_REFERENCE_KIND
         if fixed_reference:
             if (not isinstance(reference,dict) or reference.get('kind')!='measured_before_transition'
@@ -188,6 +190,8 @@ class Ranker:
                 or (not fixed_reference and not np.array_equal(np.asarray(reference['q']),np.asarray(q)))):
             raise ValueError('Fixed-reference ranking needs both calibrated native Q grids' if fixed_reference else
                 'Three-curve ranking requires a freshly calculated parent reference on the same native Q grid')
+        if reference['background'] is None:
+            raise ValueError('Structural ranking requires an explicit reference-pattern background; supply zeros only when the background is known to be zero')
         if fixed_reference:
             prepared=independent_curve_features(q,intensity,reference['q'],reference['intensity'],self.edges,
                 background=background,reference_background=reference['background'],valid=valid,

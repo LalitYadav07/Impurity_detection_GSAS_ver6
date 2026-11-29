@@ -312,10 +312,14 @@ class Ranker:
         self.routes=routes
 
     def rank(self, q, intensity, *, background, parent_sha256, instrument_sha256, valid=None, reference=None):
-        import torch
         if (parent_sha256 != self.metadata.get('parent_sha256')
                 or instrument_sha256 != self.metadata.get('instrument_sha256')):
             raise ValueError('This ranker needs its exact prepared parent and instrument context')
+        if background is None:
+            raise ValueError('Structural ranking requires an explicit current-pattern background; supply zeros only when the background is known to be zero')
+        if isinstance(reference, dict) and reference.get('background') is None:
+            raise ValueError('Structural ranking requires an explicit reference-pattern background; supply zeros only when the background is known to be zero')
+        import torch
         features = pattern_features(q, intensity, self.edges, background=background, valid=valid)
         parent_features = self.reference
         if reference is not None:
