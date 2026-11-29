@@ -158,7 +158,7 @@ def test_profiled_cache_follows_result_archive_and_rehydrates_after_viewer_loss(
     import numpy as np
     from gpx_recipe.symmetry.bundle import pack
     from gpx_recipe.symmetry.contracts import validate_protocol
-    from gpx_recipe.symmetry.profiled_cache import SCHEMA
+    from gpx_recipe.symmetry.profiled_cache import SCHEMA,CONSTRUCTION
     runtime,service,source=remote
     inputs=tmp_path/'captured';inputs.mkdir();shutil.copyfile(source['source_path'],inputs/'source.gpx')
     candidate=dict(id='mag:fixture',magnetic_space_group="Pn'ma'",transformation_matrix=[[1,0,0],[0,1,0],[0,0,1]],origin_shift=[0,0,0])
@@ -178,7 +178,8 @@ def test_profiled_cache_follows_result_archive_and_rehydrates_after_viewer_loss(
     received=tmp_path/'server-result';received.mkdir();relative='_profiled_cache/'+'d'*64+'.npz'
     target=received/relative;target.parent.mkdir()
     np.savez_compressed(target,identity='d'*64,offset=np.zeros(5),maps=np.ones((1,3,1)),
-        nuclear=np.ones(5),quadratic=np.ones((5,1,1)),background=np.ones((5,1)),linear_error=0.)
+        nuclear=np.ones(5),quadratic=np.ones((5,1,1)),background=np.ones((5,1)),linear_error=0.,
+        construction=CONSTRUCTION,reference_scale=1.)
     manifest=dict(schema=SCHEMA,protocol_sha256=digest(p),entries=[dict(identity='d'*64,
         candidate='mag:fixture',path=relative,sha256=file_sha(target))])
     response=dict(schema='radar-model-chunk-result/v1',dispatch_key=key,protocol_sha256=digest(p),
