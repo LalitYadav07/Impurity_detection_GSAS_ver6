@@ -10,9 +10,24 @@ from ndip_runner import _db_root_for, main as runner_main
 from db_pack_builder import resolve_simulation_settings
 from ratio_filter import _load_profiles64_metadata
 
+EXPECTED_CATALOG = {
+    'schema': 'radar-pd-installed-catalog/v1',
+    'version': 'orc-builtins-20260617',
+    'manifest_sha256': 'cb8656fd0b16ac3209d82567d172d386b663e30e33aaaaa448597b6728af1196',
+    'files': 15,
+    'content_hashes_verified': True,
+}
+
+
+def require_pinned_catalog(receipt):
+    if (not isinstance(receipt, dict) or receipt != EXPECTED_CATALOG
+            or type(receipt['files']) is not int or receipt['content_hashes_verified'] is not True):
+        raise ValueError('Installed catalog differs from the qualified immutable bundle')
+
 def main():
     package = Path(os.environ['RADAR_PD_DB_ROOT'])
     receipt = verify_installed_catalog(package)
+    require_pinned_catalog(receipt)
     assert receipt['version'] == os.environ['RADAR_PD_DATABASE_VERSION']
     for radiation in ('neutron', 'xray'):
         root = _db_root_for(radiation, None)

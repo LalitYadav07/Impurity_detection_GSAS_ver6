@@ -85,7 +85,11 @@ def test_all_explicit_build_copy_sources_exist_and_cuda_closure_is_retained():
         context=ROOT/'nova' if name.startswith('nova/') else ROOT
         for line in (ROOT/name).read_text().splitlines():
             if not line.startswith('COPY '):continue
-            words=[w for w in shlex.split(line)[1:] if not w.startswith('--')]
+            tokens=shlex.split(line)[1:]
+            # A named build-stage source is not a path in the local context.
+            # Its immutable carrier and source path have their own contract.
+            if any(w=='--from' or w.startswith('--from=') for w in tokens):continue
+            words=[w for w in tokens if not w.startswith('--')]
             for source in words[:-1]:assert (context/source).exists(),(name,source)
     cuda=(ROOT/'Dockerfile.preparation-cuda').read_text()
     installed=set()
