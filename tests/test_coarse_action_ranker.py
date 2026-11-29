@@ -20,9 +20,9 @@ def one_thread():
     torch.set_num_threads(old)
 
 
-def model(length=256):
+def model(length=256, head_kind='concat'):
     torch.manual_seed(17)
-    return S.network(R.input_contract(np.linspace(.5, 8, length + 1, dtype=np.float64), transform_identity='a' * 64))
+    return S.network(R.input_contract(np.linspace(.5, 8, length + 1, dtype=np.float64), transform_identity='a' * 64), head_kind=head_kind)
 
 
 def curves(rows=2, length=256):
@@ -85,6 +85,70 @@ def test_v1_checkpoint_semantics_cannot_load_into_v2():
     state['_extra_state'] = dict(state['_extra_state'], architecture='three-curve-chunked-coarse-action/research-v1')
     with pytest.raises(ValueError, match='semantics differ'):
         model().load_state_dict(state, strict=True)
+
+
+@pytest.mark.parametrize('head', [None, True, 'unknown'])
+def test_unknown_head_kind_is_rejected(head):
+    with pytest.raises(ValueError, match='head required'):
+        model(head_kind=head)
+
+
+def test_default_concat_is_identical_to_explicit_concat():
+    a = model().eval(); b = model(head_kind='concat').eval(); cat = expanded(7); x, mask = curves()
+    assert a.get_extra_state() == b.get_extra_state()
+    with torch.no_grad():
+        left = a(x, mask, row_contexts=[cat.context_key]*2, catalogues={cat.context_key:cat})
+        right = b(x, mask, row_contexts=[cat.context_key]*2, catalogues={cat.context_key:cat})
+    assert torch.equal(left.contexts[0].scores, right.contexts[0].scores)
+
+
+def test_head_kind_checkpoint_contract_is_explicit():
+    a = model(head_kind='concat'); b = model(head_kind='bilinear')
+    assert a.get_extra_state()['head_kind'] == 'concat' and b.get_extra_state()['head_kind'] == 'bilinear'
+    with pytest.raises((ValueError, RuntimeError)):
+        b.load_state_dict(a.state_dict(), strict=True)
+    b.head_kind = 'concat'
+    with pytest.raises(ValueError, match='head kind changed'):
+        b._score_context(torch.ones((1,128)), expanded(2), 32)
+
+
+def test_bilinear_projects_observations_once_and_matches_dense_pair_formula():
+    m = model(head_kind='bilinear').eval(); cat = expanded(7); h = torch.randn((2,128),requires_grad=True)
+    seen = {'h':[], 'c':[], 'b':[]}
+    hooks = [m.observation_projection.register_forward_hook(lambda mod,args,out:seen['h'].append(out)),
+             m.candidate_projection.register_forward_hook(lambda mod,args,out:seen['c'].append(out)),
+             m.candidate_bias.register_forward_hook(lambda mod,args,out:seen['b'].append(out))]
+    result = m._score_context(h, cat, 3)
+    for hook in hooks:hook.remove()
+    assert len(seen['h']) == 1 and len(seen['c']) == len(seen['b']) == 3
+    hp = seen['h'][0]; cp = torch.cat(seen['c']); bias = torch.cat(seen['b']).squeeze(-1)
+    dense = (hp[:,None,:] * cp[None,:,:]).sum(dim=2) / math.sqrt(128) + bias[None,:]
+    torch.testing.assert_close(result,dense,rtol=1e-5,atol=1e-6)
+    parameters = (h, *m.parameters())
+    ga = torch.autograd.grad(result.sum(),parameters,retain_graph=True,allow_unused=True)
+    gb = torch.autograd.grad(dense.sum(),parameters,allow_unused=True)
+    for a,b in zip(ga,gb):
+        if a is None:assert b is None
+        else:torch.testing.assert_close(a,b,rtol=2e-5,atol=2e-6)
+
+
+def test_bilinear_chunked_global_loss_and_gradients_match_unchunked():
+    cat = expanded(67); a = model(head_kind='bilinear'); b = model(head_kind='bilinear')
+    b.load_state_dict(a.state_dict()); h = torch.randn((2,128),requires_grad=True); k = h.detach().clone().requires_grad_()
+    x = a._score_context(h,cat,32); y = b._score_context(k,cat,67)
+    torch.testing.assert_close(x,y,rtol=1e-5,atol=1e-6)
+    targets = [[(1,3,1)],[(2,3,1)]]
+    la = S.weak_loss(scored(cat,x),targets)['weighted_mean']; lb = S.weak_loss(scored(cat,y),targets)['weighted_mean']
+    la.backward(); lb.backward(); torch.testing.assert_close(h.grad,k.grad,rtol=2e-5,atol=2e-6)
+    for pa,pb in zip(a.parameters(),b.parameters()):
+        if pa.grad is not None:torch.testing.assert_close(pa.grad,pb.grad,rtol=2e-5,atol=2e-6)
+
+
+def test_bilinear_public_three_curve_forward_backward():
+    cat = expanded(5); m = model(head_kind='bilinear'); x, mask = curves(); x.requires_grad_(); mask[:,70:90]=False
+    out = m(x,mask,row_contexts=[cat.context_key]*2,catalogues={cat.context_key:cat})
+    loss = S.weak_loss(out,[[(1,3,1)],[(2,3,1)]])['weighted_mean']; loss.backward()
+    assert torch.isfinite(x.grad).all()
 
 
 def test_chunked_scores_loss_and_parameter_gradients_match_all_at_once():
@@ -203,14 +267,15 @@ def test_zero_difference_backward_and_masks_are_finite():
     assert torch.isfinite(x.grad).all()
 
 
-def test_duplicate_and_permuted_source_catalogues_keep_predictions():
+@pytest.mark.parametrize('head_kind', ['concat','bilinear'])
+def test_duplicate_and_permuted_source_catalogues_keep_predictions(head_kind):
     args = feature_inputs(); first = F.compile_features(**args)
     document = __import__('json').loads(args['catalogue_bytes'])
     document['candidates'] = list(reversed(document['candidates'])) + [document['candidates'][0]]
     from test_coarse_candidate_action_contract import regroup, encoded
     regroup(document); args['catalogue_bytes'], args['catalogue_reference'] = encoded(document, 'catalogue.json')
     second = F.compile_features(**args)
-    x, mask = curves(); m = model().eval()
+    x, mask = curves(); m = model(head_kind=head_kind).eval()
     with torch.no_grad():
         a = m(x, mask, row_contexts=[first.context_key] * 2, catalogues={first.context_key: first})
         b = m(x, mask, row_contexts=[second.context_key] * 2, catalogues={second.context_key: second})

@@ -5,13 +5,16 @@ activations; all logits enter one global weak-set normalization per context.
 This is an untrained CPU prototype, not a maximal-symmetry or absence oracle.
 """
 from dataclasses import dataclass
+import math
 import numpy as np
 from . import parent_candidate_contract as C
 from . import coarse_action_features as F
 from . import hierarchical_pair_encoder as H
 from . import ragged_candidate_ranker as R
 
-ARCHITECTURE = 'three-curve-chunked-coarse-action/research-v2-128-parent-sites'
+ARCHITECTURE = 'three-curve-chunked-coarse-action/research-v3-selectable-head'
+HEAD_SCHEMA = 'coarse-compatibility-head/v1'
+HEAD_KINDS = ('concat', 'bilinear')
 CHUNK_ACTIONS = 32
 MAX_ROWS = R.MAX_ROWS
 
@@ -33,11 +36,13 @@ class ScoredBatch:
     input_contract_identity: str
 
 
-def network(contract):
+def network(contract, *, head_kind='concat'):
     import torch
     from torch import nn
     if not isinstance(contract, R.InputContract):
         raise ValueError('Explicit physical input contract required')
+    if type(head_kind) is not str or head_kind not in HEAD_KINDS:
+        raise ValueError('Explicit concat or bilinear head required')
     contract.check()
 
     class Ranker(nn.Module):
@@ -48,13 +53,20 @@ def network(contract):
             self.action_encoder = nn.Sequential(nn.Linear(F.ACTION_WIDTH, 64), nn.GELU(), nn.LayerNorm(64))
             self.operation_encoder = nn.Sequential(nn.Linear(F.OPERATION_WIDTH, 32), nn.GELU(), nn.Linear(32, 32))
             self.condition = nn.Sequential(nn.Linear(160, H.FEATURES), nn.GELU(), nn.LayerNorm(H.FEATURES))
-            self.compatibility = nn.Sequential(nn.Linear(3 * H.FEATURES, 64), nn.GELU(), nn.Linear(64, 1))
+            self.head_kind = head_kind
+            if head_kind == 'concat':
+                self.compatibility = nn.Sequential(nn.Linear(3 * H.FEATURES, 64), nn.GELU(), nn.Linear(64, 1))
+            else:
+                self.observation_projection = nn.Linear(H.FEATURES, H.FEATURES, bias=False)
+                self.candidate_projection = nn.Linear(H.FEATURES, H.FEATURES, bias=False)
+                self.candidate_bias = nn.Linear(H.FEATURES, 1)
             self.input_contract = contract
             self._input_identity = contract.identity
             self._portable_architecture = ARCHITECTURE
 
         def get_extra_state(self):
             return dict(architecture=ARCHITECTURE, input_contract_identity=self._input_identity,
+                head_schema=HEAD_SCHEMA, head_kind=head_kind, retrieval_width=H.FEATURES,
                 features_schema=F.SCHEMA, parent_schema=F.PARENT_SCHEMA, probe_schema=F.PROBE_SCHEMA,
                 action_schema=F.A.SCHEMA, max_actions=F.MAX_ACTIONS,
                 parent_feature_schema=F.PARENT_FEATURE_SCHEMA, max_parent_sites=F.MAX_PARENT_SITES,
@@ -67,12 +79,16 @@ def network(contract):
 
         def _score_context(self, observed, catalogue, chunk_size):
             """Private all-at-once comparison seam; public forward fixes chunk32."""
+            if self.head_kind != head_kind:
+                raise ValueError('Model head kind changed')
             if type(chunk_size) is not int or not 1 <= chunk_size <= F.MAX_ACTIONS:
                 raise ValueError('Bounded integer candidate chunk required')
             if not catalogue.actions:
                 return observed.new_empty((len(observed), 0))
             tensor = lambda a: torch.tensor(np.array(a, copy=True), dtype=observed.dtype, device=observed.device)
             parent = self.parent_encoder(tensor(catalogue.parent_features)[None, :])
+            # One observation projection per context, never per candidate chunk.
+            projected = self.observation_projection(observed) if head_kind == 'bilinear' else None
             chunks = []
             for start in range(0, len(catalogue.actions), chunk_size):
                 actions = catalogue.actions[start:start + chunk_size]
@@ -90,9 +106,15 @@ def network(contract):
                 encoded_ops = encoded_ops.masked_fill(~valid_ops[:, :, None], 0.)
                 operators = encoded_ops.sum(dim=1) / valid_ops.sum(dim=1, keepdim=True).to(observed.dtype)
                 conditioned = self.condition(torch.cat((parent.expand(len(actions), -1), static, operators), dim=1))
-                h = observed[:, None, :].expand(-1, len(actions), -1)
-                a = conditioned[None, :, :].expand(len(observed), -1, -1)
-                chunks.append(self.compatibility(torch.cat((h, a, h * a), dim=2)).squeeze(-1))
+                if head_kind == 'concat':
+                    # Keep the previous default concat calculation unchanged.
+                    h = observed[:, None, :].expand(-1, len(actions), -1)
+                    a = conditioned[None, :, :].expand(len(observed), -1, -1)
+                    chunks.append(self.compatibility(torch.cat((h, a, h * a), dim=2)).squeeze(-1))
+                else:
+                    candidates = self.candidate_projection(conditioned)
+                    bias = self.candidate_bias(conditioned).squeeze(-1)
+                    chunks.append(projected @ candidates.transpose(0, 1) / math.sqrt(H.FEATURES) + bias[None, :])
             result = torch.cat(chunks, dim=1)
             if not bool(torch.isfinite(result).all()):
                 raise ValueError('Nonfinite action score')
@@ -150,8 +172,11 @@ def weak_loss(batch, targets, *, sample_weight=None):
     return result
 
 
-def description():
+def description(*, head_kind='concat'):
+    if type(head_kind) is not str or head_kind not in HEAD_KINDS:
+        raise ValueError('Explicit concat or bilinear head required')
     return dict(architecture=ARCHITECTURE, channels=3, encoder_features=H.FEATURES,
+        head_kind=head_kind, head_schema=HEAD_SCHEMA,
         candidate_chunk=CHUNK_ACTIONS, max_actions=F.MAX_ACTIONS, static_dropout=False,
         max_parent_sites=F.MAX_PARENT_SITES, parent_features=F.PARENT_WIDTH,
         normalization='complete per-context coarse groups, after all chunks',
