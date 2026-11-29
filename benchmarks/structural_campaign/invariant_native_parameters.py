@@ -11,7 +11,7 @@ import copy,re,math
 from numbers import Real
 from types import MappingProxyType
 import numpy as np
-from gpx_recipe.source_seitz import state_digest
+from .native_state_identity import state_digest
 from . import parent_candidate_contract as C
 
 SCHEMA='radar-invariant-native-parameters/v1'
