@@ -1,7 +1,7 @@
 import math
 import numpy as np
 import pytest
-from benchmarks.structural_campaign.coarse_ranking_metrics import summarize_probabilities, train_frequency_baseline
+from benchmarks.structural_campaign.coarse_ranking_metrics import summarize_probabilities, summarize_strata, train_frequency_baseline
 
 G = ((1, 1, 1), (2, 1, 1), (3, 1, 1))
 
@@ -87,3 +87,44 @@ def test_target_count_is_bounded_before_duplicate_collapse():
         summarize_probabilities(np.array([[1., 0., 0.]]), G, [targets])
     with pytest.raises(ValueError, match='Bounded nonempty'):
         train_frequency_baseline([row('a', targets)], {'p': G}, alpha=0)
+
+
+def test_shared_strata_match_independent_subset_results():
+    groups = ((1, 1, 1), (1, 2, 1), (2, 1, 1), (3, 1, 1))
+    probabilities = np.random.default_rng(2).random((9, 4))
+    probabilities /= probabilities.sum(axis=1, keepdims=True)
+    targets = [[groups[i % 4], groups[(i + 1) % 4]] for i in range(9)]
+    masks = {'all': np.ones(9, dtype=bool), 'even': np.arange(9) % 2 == 0,
+             'same_even': np.arange(9) % 2 == 0, 'empty': np.zeros(9, dtype=bool)}
+    result = summarize_strata(probabilities, groups, targets, masks)
+    for name, mask in masks.items():
+        assert result[name] == summarize_probabilities(probabilities[mask], groups,
+            [targets[i] for i in np.flatnonzero(mask)])
+    result['even']['joint']['top_k']['1']['hits'] = -1
+    assert result['same_even']['joint']['top_k']['1']['hits'] >= 0
+
+
+def test_rank_work_shared_and_constant_prior_sorted_once(monkeypatch):
+    original = np.argsort
+    calls = []
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(np, 'argsort', counted)
+    masks = {'all': np.ones(8, dtype=bool), 'duplicate': np.ones(8, dtype=bool),
+             'even': np.arange(8) % 2 == 0}
+    targets = [[G[i % 3]] for i in range(8)]
+    constant = np.broadcast_to(np.array([.5, .3, .2]), (8, 3))
+    summarize_strata(constant, G, targets, masks)
+    assert len(calls) == 2
+    calls.clear()
+    summarize_strata(constant.copy(), G, targets, masks)
+    assert len(calls) == 16
+
+
+def test_strata_are_exact_masks_and_cannot_hide_invalid_targets():
+    values = np.array([[1., 0., 0.]])
+    with pytest.raises(ValueError, match='boolean'):
+        summarize_strata(values, G, [[G[0]]], {'x': np.array([1.])})
+    with pytest.raises(ValueError, match='represented'):
+        summarize_strata(values, G, [[(4, 1, 1)]], {'empty': np.array([False])})

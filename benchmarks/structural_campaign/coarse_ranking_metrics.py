@@ -43,6 +43,19 @@ def summarize_probabilities(probabilities, groups, targets, *, top_k=(1, 5)):
     only that particular class's retrieval. Unrepresented classes have null
     recall and are excluded from the macro denominator, but remain visible.
     """
+    if not isinstance(probabilities, np.ndarray) or probabilities.ndim != 2:
+        raise ValueError('Bounded probability matrix required')
+    return summarize_strata(probabilities, groups, targets,
+        {'all': np.ones(len(probabilities), dtype=np.bool_)}, top_k=top_k)['all']
+
+
+def summarize_strata(probabilities, groups, targets, strata, *, top_k=(1, 5)):
+    """Share exact ranking work across named, possibly overlapping row subsets.
+
+    Identical masks share accumulators. A broadcast constant prior requires one
+    pair of sorts, regardless of row count. No probability cache or rounding is
+    used, and every subset retains the same ascending original row order.
+    """
     keys = _groups(groups)
     if (not isinstance(probabilities, np.ndarray)
             or probabilities.dtype not in (np.dtype('float32'), np.dtype('float64'))
@@ -59,40 +72,65 @@ def summarize_probabilities(probabilities, groups, targets, *, top_k=(1, 5)):
             or any(type(k) is not int or not 1 <= k <= MAX_GROUPS for k in top_k)
             or tuple(top_k) != tuple(sorted(set(top_k)))):
         raise ValueError('Increasing distinct bounded top-k values required')
+    if not isinstance(strata, dict) or not 1 <= len(strata) <= 64:
+        raise ValueError('Bounded named row subsets required')
+    masks = {}
+    names = {}
+    for name, value in strata.items():
+        if (not isinstance(name, str) or not 1 <= len(name) <= 256
+                or not isinstance(value, np.ndarray) or value.dtype != np.bool_
+                or value.shape != (n,)):
+            raise ValueError('Each named subset requires an exact boolean row mask')
+        key = value.tobytes()
+        if key not in masks:
+            masks[key] = np.array(value, copy=True)
+        names[name] = key
     group_set = set(keys)
     target_sets = [_targets(v, group_set) for v in targets]
     sg_keys = tuple(sorted({g[0] for g in keys}))
     sg_index = {g: i for i, g in enumerate(sg_keys)}
     column_sg = np.array([sg_index[g[0]] for g in keys], dtype=np.int64)
     lookup = {g: i for i, g in enumerate(keys)}
-    joint_support = np.zeros(len(keys), dtype=np.float64)
-    sg_support = np.zeros(len(sg_keys), dtype=np.float64)
-    joint_credit = np.zeros((len(top_k), len(keys)), dtype=np.float64)
-    sg_credit = np.zeros((len(top_k), len(sg_keys)), dtype=np.float64)
-    joint_hits = [0] * len(top_k)
-    sg_hits = [0] * len(top_k)
-    for row, weak in zip(probabilities, target_sets):
+    accumulators = [dict(mask=mask, rows=int(mask.sum()),
+        joint_support=np.zeros(len(keys), dtype=np.float64),
+        sg_support=np.zeros(len(sg_keys), dtype=np.float64),
+        joint_credit=np.zeros((len(top_k), len(keys)), dtype=np.float64),
+        sg_credit=np.zeros((len(top_k), len(sg_keys)), dtype=np.float64),
+        joint_hits=[0] * len(top_k), sg_hits=[0] * len(top_k)) for mask in masks.values()]
+    by_mask = dict(zip(masks, accumulators))
+    constant = n > 0 and probabilities.strides[0] == 0
+    cached_ranks = None
+    for row_index, (row, weak) in enumerate(zip(probabilities, target_sets)):
+        active = [a for a in accumulators if a['mask'][row_index]]
+        if not active:
+            continue
         ji = np.array(sorted(lookup[g] for g in weak), dtype=np.int64)
         si = np.array(sorted({sg_index[g[0]] for g in weak}), dtype=np.int64)
-        joint_support[ji] += 1. / len(ji)
-        sg_support[si] += 1. / len(si)
-        jr = np.argsort(-row, kind='stable')
-        sg_mass = np.bincount(column_sg, weights=row, minlength=len(sg_keys))
-        sr = np.argsort(-sg_mass, kind='stable')
-        for i, k in enumerate(top_k):
-            jseen = np.isin(ji, jr[:k])
-            sseen = np.isin(si, sr[:k])
-            joint_hits[i] += int(jseen.any())
-            sg_hits[i] += int(sseen.any())
-            joint_credit[i, ji] += jseen / len(ji)
-            sg_credit[i, si] += sseen / len(si)
+        if cached_ranks is None:
+            jr = np.argsort(-row, kind='stable')
+            sg_mass = np.bincount(column_sg, weights=row, minlength=len(sg_keys))
+            sr = np.argsort(-sg_mass, kind='stable')
+            if constant:
+                cached_ranks = jr, sr
+        else:
+            jr, sr = cached_ranks
+        jseen = [np.isin(ji, jr[:k]) for k in top_k]
+        sseen = [np.isin(si, sr[:k]) for k in top_k]
+        for a in active:
+            a['joint_support'][ji] += 1. / len(ji)
+            a['sg_support'][si] += 1. / len(si)
+            for i in range(len(top_k)):
+                a['joint_hits'][i] += int(jseen[i].any())
+                a['sg_hits'][i] += int(sseen[i].any())
+                a['joint_credit'][i, ji] += jseen[i] / len(ji)
+                a['sg_credit'][i, si] += sseen[i] / len(si)
 
-    def report(labels, support, credit, hits):
+    def report(labels, support, credit, hits, count):
         active = support > 0
         recalls = np.divide(credit, support[None, :], out=np.zeros_like(credit), where=active[None, :])
         return dict(class_count=len(labels), supported_classes=int(active.sum()),
             top_k={str(k): dict(effective_k=min(k, len(labels)), hits=hits[i],
-                accuracy=hits[i] / n if n else None,
+                accuracy=hits[i] / count if count else None,
                 class_macro_recall=float(recalls[i, active].mean()) if active.any() else None)
                 for i, k in enumerate(top_k)},
             classes=[dict(key=list(label) if isinstance(label, tuple) else label,
@@ -100,10 +138,16 @@ def summarize_probabilities(probabilities, groups, targets, *, top_k=(1, 5)):
                 recall={str(k): float(recalls[i, j]) if active[j] else None for i, k in enumerate(top_k)})
                 for j, label in enumerate(labels)])
 
-    return dict(schema='radar-coarse-ranking-metrics/v1', rows=n,
-        semantics='ANY-compatible accuracy; fractional own-class macro retrieval',
-        calibrated=False, joint=report(keys, joint_support, joint_credit, joint_hits),
-        space_group=report(sg_keys, sg_support, sg_credit, sg_hits))
+    reports = {}
+    for name, key in names.items():
+        a = by_mask[key]
+        count = a['rows']
+        reports[name] = dict(schema='radar-coarse-ranking-metrics/v1', rows=count,
+            semantics='ANY-compatible accuracy; fractional own-class macro retrieval',
+            calibrated=False,
+            joint=report(keys, a['joint_support'], a['joint_credit'], a['joint_hits'], count),
+            space_group=report(sg_keys, a['sg_support'], a['sg_credit'], a['sg_hits'], count))
+    return reports
 
 
 def train_frequency_baseline(records, catalogue_groups, *, alpha):
