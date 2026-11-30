@@ -6,6 +6,7 @@ is claimed by this module; its exporter and native comparisons are separate.
 Only atomic positions may change within one prepared context.
 """
 from dataclasses import dataclass
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import hashlib
 import json
 import numpy as np
@@ -14,6 +15,7 @@ SCHEMA='radar-P1-batched-PXC-structure-factors/research-v1'
 NATIVE_FUNCTION_SHA256='3bb98a0432d6c55e3f5fb7675ec0ad27d977c63b2f0640829e9ece2a6cd32854'
 WORKSPACE_BYTES=256*1024**2
 OUTPUT_BYTES=256*1024**2
+MAX_WORKERS=32
 
 
 def _array(value,shape,name,*,integer=False):
@@ -127,8 +129,73 @@ def prepare(*,hkl,dspacing,reciprocal_metric,form_factors,site_elements,
                    json.dumps(metadata,sort_keys=True,separators=(',',':')).encode())
 
 
-def evaluate(context,positions,*,chunk_size=1024,workspace_bytes=WORKSPACE_BYTES):
-    """Return independent-state F² and phase arrays, without native mutation."""
+def _evaluate_block(context,xyz,start,stop,f2,angle):
+    """Unchanged per-reflection arithmetic, writing one disjoint output slice."""
+    twopi=2*np.pi;twopisq=2*np.pi**2
+    h=context.hkl[start:stop]
+    sq_factor=4*context.sq[start:stop]*twopisq
+    iso=-sq_factor[:,None]*context.uiso[None,:]
+    ani=-np.einsum('hi,aij,hj->ha',h,context.bij,h,optimize=False)
+    # np.where(exp(x),...) in native code evaluates an unused overflowing
+    # branch. Select its input first, preserving every returned value.
+    thermal=np.exp(np.where(iso<1.,iso,0.))*np.exp(np.where(ani<1.,ani,0.))
+    thermal*=context.weights[None,:]
+    ff=context.factors[start:stop][:,context.site_elements]
+    bab=context.bab_a*np.exp(-context.bab_u*sq_factor)
+    real=(ff+context.fp[None,:]-bab[:,None])*thermal
+    imag=context.fpp[None,:]*thermal
+    phase=twopi*np.einsum('hi,sai->sha',h,xyz,optimize=False)
+    cosine=np.cos(phase);sine=np.sin(phase)
+    ac=(real[None,:,:]*cosine).sum(-1)
+    ai=-(imag[None,:,:]*sine).sum(-1)
+    bc=(real[None,:,:]*sine).sum(-1)
+    bi=(imag[None,:,:]*cosine).sum(-1)
+    f2[:,start:stop]=(ac**2+ai**2)+(bc**2+bi**2)
+    angle[:,start:stop]=np.rad2deg(np.arctan2(bc,ac))
+
+
+def _parallel_blocks(context,xyz,f2,angle,block,workers,error_policy):
+    """Keep at most ``workers`` futures, including after a worker failure."""
+    starts=iter(range(0,len(context.hkl),block))
+    def calculate(start):
+        # NumPy error settings are local to the executing thread/context.
+        with np.errstate(**error_policy):
+            return _evaluate_block(context,xyz,start,min(start+block,len(context.hkl)),f2,angle)
+    def submit(pool,start):
+        return pool.submit(calculate,start)
+    pool=ThreadPoolExecutor(max_workers=workers,thread_name_prefix='p1-reflections')
+    pending=set()
+    try:
+        for _ in range(workers):
+            start=next(starts,None)
+            if start is not None:pending.add(submit(pool,start))
+        while pending:
+            done,pending=wait(pending,return_when=FIRST_COMPLETED)
+            # Observe all completed results before scheduling any replacement.
+            # An exception thus never starts another block from this batch.
+            for future in done:future.result()
+            for _ in done:
+                start=next(starts,None)
+                if start is not None:pending.add(submit(pool,start))
+    finally:
+        for future in pending:future.cancel()
+        pool.shutdown(wait=True,cancel_futures=True)
+
+
+def evaluate(context,positions,*,chunk_size=1024,workspace_bytes=WORKSPACE_BYTES,workers=1):
+    """Return independent-state F² and phase arrays, without native mutation.
+
+    ``workers`` is an explicit allocation supplied by the caller; no machine
+    size is inferred. The total temporary-workspace allowance is divided
+    between workers. Input/context storage and bounded result arrays are
+    separate from that allowance, as on the serial path. The caller must not
+    mutate positions during evaluation or oversubscribe its CPU allocation.
+    Only disjoint reflection slices run concurrently; each slice retains the
+    serial arithmetic and atom summation order. The default remains serial.
+    The caller's NumPy error policy is preserved; callback/log policies are
+    rejected for concurrent execution because their objects may not be safe
+    to invoke from multiple threads.
+    """
     _check(context)
     na=len(context.site_elements);nr=len(context.hkl)
     if np.ma.isMaskedArray(positions):raise ValueError('Unmasked positions required')
@@ -136,40 +203,34 @@ def evaluate(context,positions,*,chunk_size=1024,workspace_bytes=WORKSPACE_BYTES
     if (xyz.dtype!=np.float64 or xyz.ndim!=3 or xyz.shape[1:]!=(na,3)
             or not 1<=len(xyz)<=32 or not np.isfinite(xyz).all()
             or type(chunk_size)is not int or not 1<=chunk_size<=65536
-            or type(workspace_bytes)is not int or not 1<=workspace_bytes<=2*1024**3):
+            or type(workspace_bytes)is not int or not 1<=workspace_bytes<=2*1024**3
+            or type(workers)is not int or not 1<=workers<=MAX_WORKERS):
         raise ValueError('Bounded finite float64 position batch required')
     ns=len(xyz)
     if ns*nr*16>OUTPUT_BYTES:raise ValueError('Output byte bound exceeded')
     # Conservative allowance for coefficient, phase, trigonometric and product
     # temporaries. No full reflection-by-atom-by-state tensor is allocated.
-    block=min(chunk_size,nr,workspace_bytes//(20*8*na*(ns+1)))
+    allocated_workers=min(workers,nr)
+    per_worker=workspace_bytes//allocated_workers
+    block=min(chunk_size,nr,per_worker//(20*8*na*(ns+1)))
     if block<1:raise ValueError('Workspace is too small for one reflection')
+    active_workers=min(allocated_workers,(nr+block-1)//block)
+    error_policy=np.geterr()
+    if active_workers>1 and any(mode in ('call','log')for mode in error_policy.values()):
+        raise ValueError('Concurrent NumPy callback/log error policies are unsupported')
     f2=np.empty((ns,nr),np.float64);angle=np.empty_like(f2)
-    twopi=2*np.pi;twopisq=2*np.pi**2
-    for start in range(0,nr,block):
-        stop=min(start+block,nr);h=context.hkl[start:stop]
-        sq_factor=4*context.sq[start:stop]*twopisq
-        iso=-sq_factor[:,None]*context.uiso[None,:]
-        ani=-np.einsum('hi,aij,hj->ha',h,context.bij,h,optimize=False)
-        # np.where(exp(x),...) in native code evaluates an unused overflowing
-        # branch. Select its input first, preserving every returned value.
-        thermal=np.exp(np.where(iso<1.,iso,0.))*np.exp(np.where(ani<1.,ani,0.))
-        thermal*=context.weights[None,:]
-        ff=context.factors[start:stop][:,context.site_elements]
-        bab=context.bab_a*np.exp(-context.bab_u*sq_factor)
-        real=(ff+context.fp[None,:]-bab[:,None])*thermal
-        imag=context.fpp[None,:]*thermal
-        phase=twopi*np.einsum('hi,sai->sha',h,xyz,optimize=False)
-        cosine=np.cos(phase);sine=np.sin(phase)
-        ac=(real[None,:,:]*cosine).sum(-1)
-        ai=-(imag[None,:,:]*sine).sum(-1)
-        bc=(real[None,:,:]*sine).sum(-1)
-        bi=(imag[None,:,:]*cosine).sum(-1)
-        f2[:,start:stop]=(ac**2+ai**2)+(bc**2+bi**2)
-        angle[:,start:stop]=np.rad2deg(np.arctan2(bc,ac))
+    if active_workers==1:
+        for start in range(0,nr,block):
+            _evaluate_block(context,xyz,start,min(start+block,nr),f2,angle)
+    else:
+        _parallel_blocks(context,xyz,f2,angle,block,active_workers,error_policy)
     if not np.isfinite(f2).all() or not np.isfinite(angle).all():
         raise ValueError('Nonfinite structure factors')
     _check(context)
-    return dict(f2=f2,phase_degrees=angle,context_identity=context.identity,
+    result=dict(f2=f2,phase_degrees=angle,context_identity=context.identity,
                 states=ns,reflections=nr,chunk_size=block,native_calls=0,
                 native_equivalence_qualified=False,schema=SCHEMA)
+    if workers!=1:
+        result['execution']=dict(requested_workers=workers,active_workers=active_workers,
+                                 workspace_bytes=workspace_bytes,per_worker_workspace_bytes=per_worker)
+    return result

@@ -11,6 +11,7 @@ import numpy as np
 from .completed_native_case import CompletedCase, FIELD_KEYS
 from . import p1_batched_structure_factors as sf
 from . import native_window_store as store
+from ..symmetry import resources
 
 SCHEMA='radar-saved-two-state-PXC-replay/v1'
 
@@ -44,19 +45,41 @@ def parity(predicted,reference,*,tolerance=1e-8,difference_floor=1e-12):
     return values
 
 
+def _worker_allocation():
+    """Use granted resources, never visible host CPUs as permission to spawn."""
+    try:
+        allocation=resources.allocation(requested=4,maximum_workers=4)
+        if not isinstance(allocation,dict):raise ValueError('Allocation unavailable')
+        workers=allocation.get('workers')
+        if type(workers)is not int or not 1<=workers<=4:
+            raise ValueError('Allocation did not provide one to four workers')
+    except (OSError,ValueError)as error:
+        allocation=dict(requested_workers=4,workers=1,allocation_source='serial_fallback',
+                        allocation_error=type(error).__name__+': '+str(error))
+        workers=1
+    if workers>1 and any(mode in ('call','log')for mode in np.geterr().values()):
+        allocation=dict(allocation,serial_fallback_reason='numpy_callback_or_log_policy')
+        workers=1
+    return dict(allocation),workers
+
+
 def replay(case,output,*,tolerance=1e-8,difference_floor=1e-12):
     """Run once and save F2/profile arrays before their numerical gates.
 
     This is fixed-cell, fixed-scattering, fixed-profile replay, not a generator.
     Partial files are preserved on errors. A failed parity result is returned;
     callers decide any subsequent separately authorized action.
+    Reflection workers are selected internally from the existing scheduler,
+    affinity and container-quota policy, with a serial fallback. Custom NumPy
+    callback/log error policies retain serial execution.
     """
     if type(case)is not CompletedCase:raise TypeError('Validated completed case required')
     case.check();a=case.arrays;m=json.loads(case.metadata);output=Path(output)
     output.mkdir(parents=True,exist_ok=False);timings={};start=time.perf_counter()
     fields={k:a[k]for k in FIELD_KEYS};fields.update(m['scalar']);fields.pop('species')
+    allocation,workers=_worker_allocation()
     t=time.perf_counter();context=sf.prepare(**fields);timings['fast_context_preparation_seconds']=time.perf_counter()-t
-    t=time.perf_counter();fast=sf.evaluate(context,a['positions']);timings['fast_F2_seconds']=time.perf_counter()-t
+    t=time.perf_counter();fast=sf.evaluate(context,a['positions'],workers=workers);timings['fast_F2_seconds']=time.perf_counter()-t
     t=time.perf_counter();_save(output/'F2.npz',dict(predicted=fast['f2'],native=a['native_f2'],predicted_phase=fast['phase_degrees'],native_metric=a['reciprocal_metric']));timings['F2_persistence_seconds']=time.perf_counter()-t
     f2=parity(fast['f2'],a['native_f2'],tolerance=tolerance,difference_floor=difference_floor)
     t=time.perf_counter();bank=store.NativeWindowReader(m['bank']['directory'],expected_complete_sha256=m['bank']['complete_sha256'],binding=m['bank']['binding'],owner_check=case.check);timings['bank_open_integrity_seconds']=time.perf_counter()-t
@@ -69,5 +92,7 @@ def replay(case,output,*,tolerance=1e-8,difference_floor=1e-12):
     signal=parity(active,(a['native_profiles']-a['background'][None,:])[:,lo:hi],tolerance=tolerance,difference_floor=difference_floor)
     case.check();timings['total_seconds']=time.perf_counter()-start
     result=dict(schema=SCHEMA,passed=bool(f2['passed']and profiles['passed']and signal['passed']),F2=f2,profile=profiles,active_signal=signal,timings=timings,native_calls=0,new_state_evaluations=0,fast_F2_calls=1,bank_assemblies=1,states=2,case_identity=case.identity,
+                execution=dict(allocation=allocation,selected_workers=workers,
+                               active_workers=fast.get('execution',{}).get('active_workers',1)),
                 scope='Saved fixed-cell P1 nuclear PXC replay only; preparation/native capture excluded; no changing metric/ADP/profile support')
     _json(output/'comparison.json',result);return result
