@@ -2,6 +2,12 @@ name: Qualify public PNC native forward adapter
 
 on:
   workflow_dispatch:
+    inputs:
+      case_type:
+        description: Bounded native case
+        type: choice
+        default: diagnostic
+        options: [diagnostic, full]
 
 # This workflow builds and loads a private-to-job test image. It never pushes
 # an image, deploys, modifies an active worker, or accepts experimental inputs.
@@ -12,6 +18,8 @@ jobs:
   public-pnc:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      PNC_TEST_CASE: ${{ inputs.case_type }}
     steps:
       - uses: actions/checkout@v4
       - name: Build test-only image from the existing pinned Dockerfile
@@ -47,6 +55,7 @@ jobs:
             -v "$PWD/pnc-native-receipts:/qualification/output:rw" \
             -e CUDA_VISIBLE_DEVICES= -e NVIDIA_VISIBLE_DEVICES=void \
             -e HOME=/tmp -e PNC_EXPECTED_UID="$(id -u)" -e PNC_EXPECTED_GID="$(id -g)" \
+            -e PNC_TEST_CASE \
             -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
             --entrypoint sh pnc-native-qualification:test -c '
               export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}/qualification/tests"
@@ -55,11 +64,15 @@ jobs:
               python /qualification/tests/pnc_native_preflight.py \
                 /qualification/tests/controls/pnc-source-manifest.json /qualification/tests \
                 /qualification/output/PREFLIGHT.json &&
-              export PNC_QUALIFICATION_OUTPUT=/qualification/output/native &&
-              timeout --signal=TERM --kill-after=15s 180s python -m pytest -q \
+              case "$PNC_TEST_CASE" in
+                diagnostic) test_file=pnc_capture_diagnostic.py; body_seconds=90; export PNC_QUALIFICATION_OUTPUT=/qualification/output/diagnostic ;;
+                full) test_file=pnc_native_qualification.py; body_seconds=180; export PNC_QUALIFICATION_OUTPUT=/qualification/output/native ;;
+                *) echo "Unknown bounded PNC case" >&2; exit 2 ;;
+              esac &&
+              timeout --signal=TERM --kill-after=15s "$body_seconds"s python -m pytest -q \
                 -o cache_dir=/tmp/pytest-cache --basetemp=/tmp/pnc-test \
                 --junitxml=/qualification/output/NATIVE-TEST.xml \
-                /qualification/tests/pnc_native_qualification.py &&
+                "/qualification/tests/$test_file" &&
               python -c "import xml.etree.ElementTree as E; c=E.parse(\"/qualification/output/NATIVE-TEST.xml\").findall(\".//testcase\"); assert len(c)==1 and all(all(x.find(t) is None for t in (\"failure\",\"error\",\"skipped\")) for x in c)"
             '
       - name: Bound PNC evidence before retention
@@ -68,12 +81,16 @@ jobs:
         run: |
           python - <<'PY_LIMIT'
           from pathlib import Path
+          import os
           root=Path('pnc-native-receipts')
           assert root.is_dir() and not root.is_symlink()
           entries=list(root.rglob('*'))
           assert all(not p.is_symlink() and (p.is_file() or p.is_dir()) for p in entries)
           files=[p for p in entries if p.is_file()]
-          assert len(files)<=512 and sum(p.stat().st_size for p in files)<=32*1024**2
+          case=os.environ['PNC_TEST_CASE']
+          assert case in ('diagnostic','full')
+          max_files,max_bytes=(64,8*1024**2) if case=='diagnostic' else (512,32*1024**2)
+          assert len(files)<=max_files and sum(p.stat().st_size for p in files)<=max_bytes
           PY_LIMIT
       - name: Retain bounded PNC evidence even on failure
         if: ${{ always() && steps.pnc_bounded.outcome == 'success' }}

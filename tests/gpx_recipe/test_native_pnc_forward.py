@@ -193,3 +193,37 @@ def test_object_array_cache_falls_back_without_repeating_completed_native(source
     s.fast.native.histo_phases[0]['bank']['Reflection Lists']['phase']['opaque']=np.array([{}],object)
     e=engine(source);e.evaluate([0.,0.])
     assert s.full_calls==1 and not e.cache and e.rejected
+
+
+def test_one_bin_noop_is_omitted_without_renumbering_remaining_reflections(source,monkeypatch):
+    s,_=source;original=s.native
+    def native(point):
+        original(point)  # retain fixture parameter/F2 updates and call count
+        out=np.full(5,.25)
+        out[2:5]+=(np.float64(.4)*np.float64(2-point[0]))*np.array([.1,.4,.3],np.float32)
+        return out
+    s.native=native
+    refs=s.fast.native.histo_phases[0]['bank']['Reflection Lists']['phase']['RefList']
+    def capture(*args,**kw):
+        value=kw['evaluate']()
+        kw['observe_peak'](tuple(refs[0,:3]),np.array([1.,1.,1.,.01]),np.asarray(0.),0,1,100000,None)
+        kw['observe_peak'](tuple(refs[1,:3]),np.array([2.,1.,1.,.01]),np.array([.1,.4,.3],np.float32),2,5,100000,None)
+        return None,np.full(5,.25),{'pnc_single_bin_noop_calls':1},value
+    monkeypatch.setattr(p,'capture_rietveld_response',capture)
+    e=engine(source);e.evaluate([0.,0.])
+    entry=next(iter(e.cache.values()))
+    assert entry['ids'].tolist()==[[1,0]] and len(entry['ref']['RefList'])==2
+    assert e.single_bin_noop_windows==1
+    np.testing.assert_array_equal(e.evaluate([.2,0.]),native([.2,0.]))
+    assert e.hits==1
+
+
+def test_one_bin_vector_is_not_assumed_to_be_native_scalar_noop(source,monkeypatch):
+    s,_=source
+    def capture(*args,**kw):
+        value=kw['evaluate']()
+        kw['observe_peak']((1.,0.,0.),np.array([1.,1.,1.,.01]),np.zeros(1),0,1,100000,None)
+        return None,np.full(5,.25),{},value
+    monkeypatch.setattr(p,'capture_rietveld_response',capture)
+    e=engine(source);e.evaluate([0.,0.])
+    assert s.full_calls==1 and not e.cache and e.bypasses['Unproved one-bin PNC return']==1

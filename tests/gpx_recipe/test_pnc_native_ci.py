@@ -20,7 +20,10 @@ def document():
 def test_only_explicit_dispatch_and_no_publish_permission():
     d = document()
     assert not (ROOT/'.github/workflows/qualify-pnc-native.yml').exists()
-    assert d.get('on', d.get(True)) == {'workflow_dispatch': None}
+    trigger=d.get('on',d.get(True))
+    assert set(trigger)=={'workflow_dispatch'}
+    assert trigger['workflow_dispatch']['inputs']['case_type']==dict(
+        description='Bounded native case',type='choice',default='diagnostic',options=['diagnostic','full'])
     assert d['permissions'] == {'contents': 'read'}
     assert 'push:' not in WORKFLOW.read_text() and 'docker push' not in WORKFLOW.read_text()
 
@@ -36,7 +39,7 @@ def test_real_test_container_bounds_and_installed_source_scope():
     step = document()['jobs']['public-pnc']['steps'][2]
     text = step['run']
     for option in ('--runtime=runc', '--network=none', '--read-only', '--cpus=1', '--memory=8g',
-                   '--memory-swap=8g', '210s docker', '180s python', 'pnc_native_preflight.py'):
+                   '--memory-swap=8g', '210s docker', 'body_seconds=180', 'body_seconds=90', 'pnc_native_preflight.py'):
         assert option in text
     assert 'audit/' not in text and '--gpus' not in text
     assert step['timeout-minutes'] == 4
@@ -101,8 +104,30 @@ def test_actual_retention_gate_rejects_unbounded_or_linked_payloads(tmp_path, ca
             for n in range(512): (root/str(n)).touch()
         if case == 'too_large':
             with (root/'oversize').open('wb') as stream: stream.truncate(32*1024**2+1)
-    result = subprocess.run([sys.executable, '-c', code], cwd=tmp_path, capture_output=True)
+    result = subprocess.run([sys.executable, '-c', code], cwd=tmp_path, capture_output=True,
+                            env=dict(os.environ,PNC_TEST_CASE='full'))
     assert (result.returncode == 0) == (case == 'bounded')
+
+
+@pytest.mark.parametrize('case,expected',[('diagnostic','pnc_capture_diagnostic.py 90'),
+                                         ('full','pnc_native_qualification.py 180'),('other',None)])
+def test_case_selector_is_fixed_and_rejects_unknown(case,expected):
+    text=document()['jobs']['public-pnc']['steps'][2]['run']
+    selector='case "$PNC_TEST_CASE" in'+text.split('case "$PNC_TEST_CASE" in',1)[1].split('esac',1)[0]+'esac'
+    script=selector+'\nprintf "%s %s" "$test_file" "$body_seconds"\n'
+    value=subprocess.run(['bash','-c',script],env=dict(os.environ,PNC_TEST_CASE=case),capture_output=True,text=True)
+    if expected is None:assert value.returncode==2
+    else:assert value.returncode==0 and value.stdout==expected
+
+
+def test_diagnostic_retention_uses_the_smaller_bound(tmp_path):
+    step=document()['jobs']['public-pnc']['steps'][-2]
+    code=step['run'].split("<<'PY_LIMIT'\n",1)[1].rsplit('\nPY_LIMIT',1)[0]
+    root=tmp_path/'pnc-native-receipts';root.mkdir()
+    for n in range(65):(root/str(n)).touch()
+    result=subprocess.run([sys.executable,'-c',code],cwd=tmp_path,capture_output=True,
+                          env=dict(os.environ,PNC_TEST_CASE='diagnostic'))
+    assert result.returncode!=0
 
 
 def test_all_proposed_shell_blocks_parse_without_execution():

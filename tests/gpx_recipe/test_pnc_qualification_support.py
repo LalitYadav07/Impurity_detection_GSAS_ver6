@@ -108,3 +108,30 @@ def test_native_test_is_explicit_not_default_collected():
     names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
     assert 'test_real_PNC_render_native_public_fixture' in names
     assert 'DoNoFit' not in path.read_text() and 'importorskip' not in path.read_text()
+
+
+def test_failed_count_gate_cannot_discard_renderer_bypass_diagnostics(tmp_path):
+    evidence=q.Evidence(tmp_path/'e')
+    diagnostic=dict(captures=1,hits=0,bypasses={'incomplete native capture':1})
+    value=dict(q=np.arange(1.,4.),curves=np.zeros((7,3)),background=np.zeros(3),
+        labels=np.ones((7,2),np.int32),renderer=diagnostic,native_checks=2,
+        original_only=False,regenerated=0,timing_seconds={'forward_curves':.1})
+    engine=NS(diagnostics=lambda:diagnostic)
+    with pytest.raises(AssertionError):
+        q.save_rendered(evidence,value,np.zeros((7,2)),engine)
+        assert diagnostic['hits']==3
+    saved=json.loads((evidence.root/'RENDERER.json').read_text())
+    assert saved['engine']==diagnostic and saved['renderer']==diagnostic
+    assert (evidence.root/'rendered.npz').is_file()
+
+
+def test_scalar_wrapper_returns_split_noop_completed_and_failed(tmp_path):
+    def peak(xdata,mode='normal'):
+        if mode=='fail':raise ValueError('test failure')
+        return (np.ones(len(xdata),np.float32),1.) if len(xdata)>1 else (0.,1.)
+    calls=q.Calls(tmp_path,{'scalar_peak':peak})
+    with calls.stage('short'):peak(np.ones(1))
+    with calls.stage('long'):peak(np.ones(3))
+    with pytest.raises(ValueError):
+        with calls.stage('failed'):peak(np.ones(3),'fail')
+    assert calls.scalar_returns==dict(completed_long_window=1,literal_short_noop=1,unknown_or_failed=1)

@@ -11,7 +11,7 @@ import os
 
 import numpy as np
 
-from pnc_qualification_support import Calls, Evidence, assert_rendered, points_for, write_json
+from pnc_qualification_support import Calls, Evidence, assert_rendered, points_for, save_rendered, write_json
 
 STACK = '351a749258b3cb9921107b2ffc4c67ce33be73816876447050311bbf5bcb6b39'
 PARENT = '''data_public_pnc_ersi
@@ -118,13 +118,13 @@ def run(output, monkeypatch):
             before = calls.snapshot()
             with calls.stage('renderer_fixed_and_mixed_cells'):
                 value = examples.render_native(source, points, kind='PNC', check_indices={0,6}, progress=lambda *a: None)
-        evidence.arrays('rendered', points=points, q=value['q'], curves=value['curves'], background=value['background'], labels=value['labels'])
+        engine = captured[0]
+        diag = save_rendered(evidence, value, points, engine)
+        record('fixed_and_mixed', diag)
         delta = {k: calls.entered[k]-before['entered'][k] for k in calls.entered}
         assert {k: delta[k] for k in ('profile', 'structure_factor', 'batch')} == dict(
             profile=6, structure_factor=9, batch=6)
         order = assert_rendered(value, source, points)
-        engine = captured[0]; diag = engine.diagnostics()
-        record('fixed_and_mixed', diag)
         assert diag['captures'] == 3 and diag['hits'] == 3 and diag['evictions'] == 1
         assert diag['cache_entries'] == 2 and diag['numeric_cache_bytes'] <= pnc.MAXIMUM_BYTES
         assert value['native_checks'] == 2 and not value['original_only'] and value['regenerated'] == 0

@@ -1,5 +1,5 @@
 {
-  "base_commit": "c6412b6c118eda205559eb04aff4d3cf1ad4af69",
+  "base_commit": "dba06a148a47c939b277415c5c14f5e4a6a3b933",
   "files": {
     "nova/src/gpx_recipe/STUDIO-LICENSE": {
       "bytes": 1056,
@@ -1450,12 +1450,12 @@
       "sha256": "65180816ca6d9b114132fa4529e5ffb6cc739f39c04c7ce2993d930a93cc6f9a"
     },
     "nova/src/gpx_recipe/structural_live/optimization/native_pnc_forward.py": {
-      "bytes": 14323,
-      "sha256": "c52a8d66db10d57d01df1761172c7e425a2ab4035806c7e959455e9906ba1bf6"
+      "bytes": 14995,
+      "sha256": "027e27b95b0823ecf7391cf196668ea85e6da89f504783c7b08325dd832b46a8"
     },
     "nova/src/gpx_recipe/structural_live/optimization/native_profile_capture.py": {
-      "bytes": 12816,
-      "sha256": "667da1d61180950d2c0aa61f8da19562cb4a0981c254b340f59ef2f9895200b3"
+      "bytes": 14111,
+      "sha256": "b6098fcd7c4f9a8a24405398aebb9ff8be44593cd28bd5cb22971a6429dccf87"
     },
     "nova/src/gpx_recipe/structural_live/optimization/native_stationarity_poll.py": {
       "bytes": 2098,
@@ -1841,37 +1841,53 @@
       "bytes": 4181,
       "sha256": "6071a813d3125ff9f74c02241abdb896eaed6f371ae71f2d8d554b1520c99067"
     },
+    "tests/gpx_recipe/pnc_capture_diagnostic.py": {
+      "bytes": 10018,
+      "sha256": "e57444f4bddbda7023509d498c7d748c8199dd616b774d1a19efa378d4bc47ca"
+    },
     "tests/gpx_recipe/pnc_native_preflight.py": {
       "bytes": 2771,
       "sha256": "49ccf002a158ab7770bc8219ef7ab5f2d98b96508a1ede0e9614a32fb6f00769"
     },
     "tests/gpx_recipe/pnc_native_qualification.py": {
-      "bytes": 10209,
-      "sha256": "76016d7d0f04f0737bb4da67304f025600fbbd253071d482525ccb85079145e3"
+      "bytes": 10112,
+      "sha256": "f0b34930d7390b51e5ba4b48563d499d5f7dba9477e27f8f5cd3fdc8e5cada2e"
     },
     "tests/gpx_recipe/pnc_output_preflight.py": {
       "bytes": 2283,
       "sha256": "d6e2c737f4332c94a5172e062f23ce094db04d4568f404cd9ece16ad47b968a2"
     },
     "tests/gpx_recipe/pnc_qualification_support.py": {
-      "bytes": 7097,
-      "sha256": "b530476e97bd693de18a01627c516f1daf80897e44b2110eedbef909bcf2bd7d"
+      "bytes": 8782,
+      "sha256": "c514e040b8fd2b7433ac5c0440973bf416f2c070435228e085cdc0efb0e6bbac"
+    },
+    "tests/gpx_recipe/pnc_wrapper_fixture.py": {
+      "bytes": 881,
+      "sha256": "3be808d53e116cf7b2ab6bcb6bf2e25e88fa976cfdba5b03e46c72498cc2863f"
     },
     "tests/gpx_recipe/test_native_pnc_forward.py": {
-      "bytes": 9888,
-      "sha256": "1b3df9a86ff27f5c6ff5e40b19d93602aa3a7f44bda4292b52740763bcfe04ac"
+      "bytes": 11564,
+      "sha256": "bbbe407d2785d7dada4d049cf6534545cb0ff5f348e1662225548c6310d25bc4"
+    },
+    "tests/gpx_recipe/test_pnc_capture_diagnostic.py": {
+      "bytes": 1397,
+      "sha256": "4464c08637f85bd2b2e5bd296591a669fa35b8cf6a6f935bdbe08eadd059e66a"
     },
     "tests/gpx_recipe/test_pnc_native_ci.py": {
-      "bytes": 5286,
-      "sha256": "a6ee48284d67a0f6be406ca560bfa361f3b8ac990f50a41624d805b90599bf43"
+      "bytes": 6796,
+      "sha256": "eff2e54476b0c5e9f7129dea8fbfc51d0eb670dc3e946c3da443da530931a6f8"
     },
     "tests/gpx_recipe/test_pnc_output_preflight.py": {
       "bytes": 2255,
       "sha256": "d00fab9a8b1d5f86987174b2d43221897edf38bae8ec67e1599c17deb492a3f2"
     },
     "tests/gpx_recipe/test_pnc_qualification_support.py": {
-      "bytes": 4757,
-      "sha256": "460bd4b3e65c17ecd93ff1493bdc2c8e690c285253c2a8a5e11fab9420030b1d"
+      "bytes": 6161,
+      "sha256": "4d4462d37f1bb1a97cfe8b9a7afe31ba47e487000fef923a5fb3076c816305af"
+    },
+    "tests/gpx_recipe/test_pnc_single_bin.py": {
+      "bytes": 5392,
+      "sha256": "52dc7bcbfcbbffc5429773c877cb1ccdecbcb845b87cc44cd39216d7f0fd9dfa"
     }
   },
   "schema": "radar-installed-PNC-qualification-source/v1"

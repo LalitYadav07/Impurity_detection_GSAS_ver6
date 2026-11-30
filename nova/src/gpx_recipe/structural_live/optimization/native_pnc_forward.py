@@ -79,6 +79,7 @@ class NativePNCForward:
         self.rejected = set()
         self.requests = self.hits = self.captures = self.native_calls = 0
         self.factor_calls = self.batch_calls = self.evictions = 0
+        self.single_bin_noop_windows = 0
         self.bypasses = Counter()
         self.seconds = 0.
         self.batch = CW.for_profile(self.native.math)
@@ -138,6 +139,15 @@ class NativePNCForward:
         def observe(hkl, parameters, profile, begin, end, remaining, function):
             if hkl not in lookup or len(rows)*80+80 > remaining:
                 raise CaptureUnavailable('PNC record inventory exceeds its capture budget')
+            if end-begin==1:
+                # The source-bound capture helper has already proved the
+                # pinned wrapper's literal scalar-zero/no-Fortran branch.
+                # Keep the reflection in ref/F2, but not in the CW batch.
+                value=np.asarray(profile)
+                if value.shape!=() or value.dtype!=np.dtype('float64') or value.item()!=0. or np.signbit(value.item()):
+                    raise CaptureUnavailable('Unproved one-bin PNC return')
+                self.single_bin_noop_windows+=1
+                return
             rows.append((lookup[hkl], np.asarray(parameters, np.float64).copy(), int(begin), int(end)))
         def evaluate():
             self.native_calls += 1
@@ -251,6 +261,7 @@ class NativePNCForward:
         return dict(method='native PNC factors plus captured exact-cell CW records', requests=self.requests,
             hits=self.hits, captures=self.captures, full_native_calls=self.native_calls,
             structure_factor_only_calls=self.factor_calls, batch_calls=self.batch_calls,
+            single_bin_noop_wrapper_calls=self.single_bin_noop_windows,
             candidate_repeated_cells=len(self.repeated_cells), cache_entries=len(self.cache),
             numeric_cache_bytes=self.bytes, maximum_numeric_cache_bytes=self.maximum_bytes,
             numeric_cache_scope='retained NumPy backing buffers; excludes shared source, Python overhead and temporary capture workspace',

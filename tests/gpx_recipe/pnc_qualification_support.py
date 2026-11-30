@@ -75,8 +75,10 @@ class Evidence:
 class Calls:
     """Track entered/returned native calls, with a durable per-stage ledger.
 
-    scalar_peak is the exact pinned getFCJVoigt3 body, which makes one
-    pypsvfcjo call. Batch rows are actual successful C helper kernel rows.
+    scalar_peak counts the pinned getFCJVoigt3 wrapper. Its literal short
+    (0.,1.) return makes no Fortran call. Only completed >1-bin wrapper returns
+    establish a completed scalar kernel; failed/unknown returns stay separate.
+    Batch rows are actual successful C helper kernel rows.
     Python return events include None-returning SF functions; they do not
     imply success on a failed stage. Successful qualification additionally
     requires every stage and numerical gate to finish without exception.
@@ -89,6 +91,7 @@ class Calls:
         self.returned = self.entered.copy()
         self.batch_kernel_rows = 0
         self.batch_kernel_rows_entered = 0
+        self.scalar_returns = dict(completed_long_window=0,literal_short_noop=0,unknown_or_failed=0)
         self.stages = []
 
     def event(self, frame, event, value):
@@ -103,6 +106,17 @@ class Calls:
                     raise RuntimeError('Batch kernel-row cap exceeded before entry')
         elif event == 'return':
             self.returned[name] += 1
+            if name == 'scalar_peak':
+                x = frame.f_locals.get('xdata')
+                if (x is not None and len(x)>1 and type(value)is tuple and len(value)==2
+                        and np.asarray(value[0]).shape==(len(x),) and np.isfinite(value[0]).all()):
+                    self.scalar_returns['completed_long_window'] += 1
+                elif (x is not None and len(x)<=1 and type(value)is tuple and len(value)==2
+                        and type(value[0])is float and value[0]==0. and not np.signbit(value[0])
+                        and type(value[1])is float and value[1]==1.):
+                    self.scalar_returns['literal_short_noop'] += 1
+                else:
+                    self.scalar_returns['unknown_or_failed'] += 1
             if name == 'batch' and value is not None:
                 records = frame.f_locals['records']
                 self.batch_kernel_rows += len(records.heights)
@@ -125,7 +139,7 @@ class Calls:
             self.stages.append(dict(name=name, before=before, after=self.snapshot(),
                                     seconds=time.monotonic()-start))
             write_json(self.root/'COUNTS.json', dict(self.snapshot(), stages=self.stages,
-                                                   maxima=self.maxima))
+                                                   maxima=self.maxima,scalar_wrapper_returns=self.scalar_returns))
 
 
 def points_for(source):
@@ -140,6 +154,17 @@ def points_for(source):
     for row in points:
         source.check(row)
     return points
+
+
+def save_rendered(evidence, value, points, engine):
+    """Keep both returned arrays and bypass reasons before any count gate."""
+    evidence.arrays('rendered', points=points, q=value['q'], curves=value['curves'],
+                    background=value['background'], labels=value['labels'])
+    record = dict(renderer=value['renderer'], engine=engine.diagnostics(),
+                  native_checks=value['native_checks'], original_only=value['original_only'],
+                  regenerated=value['regenerated'], timing_seconds=value['timing_seconds'])
+    write_json(evidence.root/'RENDERER.json', record)
+    return record['engine']
 
 
 def assert_rendered(value, source, points):
