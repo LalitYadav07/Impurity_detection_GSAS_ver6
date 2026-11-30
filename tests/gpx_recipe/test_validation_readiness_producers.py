@@ -46,7 +46,8 @@ def test_checkpoint_restore_keeps_selected_summary_not_last(tmp_path):
             best={k:v.clone()for k,v in model.state_dict().items()},selected_epoch=1,best_key=[-.9,-.9,.1],elapsed_seconds=1.)
         restored=C.restore(tmp_path,'a'*64,*objects(),epochs=3,warmup_steps=200)
         assert restored['history']==history and restored['selected_epoch']==1
-        meta=dict(classes=[1,2],weights_sha256='a'*64,input_sha256='b'*64,selected_epoch=1,history=restored['history'],
+        meta=dict(classes=[1,2],weights_sha256='a'*64,input_sha256=['b'*64,'c'*64],selected_epoch=1,history=restored['history'],
             candidates=[dict(id='a'),dict(id='b')],candidate_groups={'a':1,'b':2},class_candidate_ids={'1':['a'],'2':['b']})
         meta['validation_readiness']=R.record_from_model(meta)
+        assert meta['validation_readiness']['binding']['input_sha256']==['b'*64,'c'*64]
         assert R.describe(meta)['status']=='constant_top1_limitation'

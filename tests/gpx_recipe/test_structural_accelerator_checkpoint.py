@@ -57,6 +57,9 @@ def test_generic_device_envelope_recovers_the_same_complete_shared_training(tmp_
     assert actual['weights_sha256']==reference['weights_sha256']
     for name in ('history','test','prior_only_test','selected_epoch','dataset'):
         assert actual[name]==reference[name]
+    assert actual['validation_readiness']==reference['validation_readiness']
+    assert actual['validation_readiness']['binding']['input_sha256']==cohort['input_sha256']
+    assert isinstance(cohort['input_sha256'],list)
 
 
 def test_damaged_device_envelope_does_not_change_random_or_optimization_state(tmp_path):
@@ -119,3 +122,6 @@ def test_typed_cuda_envelope_transfers_through_the_shared_canonical_audit_on_a_f
     actual=training.train(cohort,tmp_path/'second-worker',epochs=4,threads=1,_resume=tmp_path/'transfer')
     assert actual['weights_sha256']==reference['weights_sha256']
     for name in ('history','test','prior_only_test','selected_epoch','dataset'):assert actual[name]==reference[name]
+    assert actual['validation_readiness']==reference['validation_readiness']
+    assert actual['validation_readiness']['binding']['input_sha256']==cohort['input_sha256']
+    assert isinstance(cohort['input_sha256'],list)

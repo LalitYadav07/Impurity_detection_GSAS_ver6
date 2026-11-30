@@ -1229,8 +1229,8 @@
       "sha256": "a3f79de4dc10647fe7b4a3ee763aa094032d2dcf6a206650f7015443e6f5a101"
     },
     "nova/src/gpx_recipe/preparation/structural_validation_readiness.py": {
-      "bytes": 7957,
-      "sha256": "3445063fd0b3504019a77f1871d98c2887efa8a62e5db990b1734fd79ec13996"
+      "bytes": 8559,
+      "sha256": "76dade1982b2332570acdda031f7366d7090c85f02955998fe60ec500e6abdd0"
     },
     "nova/src/gpx_recipe/preparation/symmetry_mode_normalization.py": {
       "bytes": 1676,
@@ -1883,5 +1883,5 @@
     "getPowderProfile": "caa9e0aac821043004b54a2382008b2c0d04abb97ac8b057d57be6044880944d"
   },
   "schema": "radar-PNC-production-native-source/v1",
-  "scientific_signature": "1a2b7cdec3be740460bac95afe64f39cf3bfc72bac43a845f5a7466b14f8b932"
+  "scientific_signature": "63e4b85263edb177835ab6e53cfb76f52d925b38a0bc68e3ea414f22b7b08028"
 }

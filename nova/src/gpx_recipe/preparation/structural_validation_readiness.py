@@ -6,6 +6,7 @@ import re
 SUMMARY = 'classification_summary'
 SCHEMA = 'radar-validation-readiness/v1'
 MAX_ROWS = 1_000_000
+MAX_INPUT_BLOCKS = 5000  # structural_cohort.assemble_into's existing bound
 _HASH = re.compile(r'[a-f0-9]{64}\Z')
 
 
@@ -87,9 +88,17 @@ def classify(summary):
 
 def binding(model):
     classes=_classes(model.get('classes'))
-    for key in ('weights_sha256','input_sha256'):
-        if not isinstance(model.get(key),str) or not _HASH.fullmatch(model[key]):
+    weights=model.get('weights_sha256');inputs=model.get('input_sha256')
+    if not isinstance(weights,str) or not _HASH.fullmatch(weights):
+        raise ValueError('Selected weights and input identities required')
+    # Cohort assembly publishes one ordered hash per source block. Preserve
+    # its exact order/repetitions; legacy scalar identities remain scalar.
+    if isinstance(inputs,list):
+        if not 1<=len(inputs)<=MAX_INPUT_BLOCKS or any(not isinstance(v,str)or not _HASH.fullmatch(v)for v in inputs):
             raise ValueError('Selected weights and input identities required')
+        inputs=inputs.copy()
+    elif not isinstance(inputs,str)or not _HASH.fullmatch(inputs):
+        raise ValueError('Selected weights and input identities required')
     epoch=model.get('selected_epoch')
     if type(epoch)is not int or not 1<=epoch<=1000:raise ValueError('Exact selected validation epoch required')
     catalogue={key:model.get(key)for key in ('classes','candidates','candidate_groups','class_candidate_ids')}
@@ -99,7 +108,7 @@ def binding(model):
         raise ValueError('Selected model needs its complete catalogue and routes')
     raw=json.dumps(catalogue,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
     if len(raw)>2*1024**2:raise ValueError('Bounded catalogue identity required')
-    return dict(weights_sha256=model['weights_sha256'],input_sha256=model['input_sha256'],
+    return dict(weights_sha256=weights,input_sha256=inputs,
         catalogue_sha256=hashlib.sha256(raw).hexdigest(),selected_epoch=epoch)
 
 

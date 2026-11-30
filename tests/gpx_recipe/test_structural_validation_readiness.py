@@ -93,3 +93,43 @@ def test_single_supported_group_still_reports_wrong_predictions():
     a=R.Accumulator([1,2],2);a.add([1,1],[[True,False],[True,False]])
     x=R.classify(a.finish())
     assert x['status']=='insufficient' and '2 of 2' in x['reason']
+
+
+@pytest.mark.parametrize('inputs',[['b'*64],['b'*64,'c'*64],['b'*64,'b'*64],['b'*64]*5000])
+def test_ordered_cohort_hashes_preserve_exact_identity_and_snapshot(inputs):
+    import json
+    m=model();m['input_sha256']=inputs
+    record=R.record_from_model(m)
+    assert record['binding']['input_sha256']==inputs and record['binding']['input_sha256']is not inputs
+    m['validation_readiness']=json.loads(json.dumps(record))
+    assert R.describe(m)['status']=='constant_top1_limitation'
+
+
+@pytest.mark.parametrize('change',['reorder','replace','drop','append','scalar'])
+def test_changed_ordered_cohort_input_binding_is_rejected(change):
+    m=model();m['input_sha256']=['b'*64,'c'*64];m['validation_readiness']=R.record_from_model(m)
+    if change=='reorder':m['input_sha256'].reverse()
+    elif change=='replace':m['input_sha256'][0]='d'*64
+    elif change=='drop':m['input_sha256'].pop()
+    elif change=='append':m['input_sha256'].append('d'*64)
+    else:m['input_sha256']='b'*64
+    with pytest.raises(ValueError,match='differs'):R.describe(m)
+
+
+def test_mutating_saved_input_list_cannot_mutate_the_model_identity():
+    m=model();m['input_sha256']=['b'*64,'c'*64];m['validation_readiness']=R.record_from_model(m)
+    m['validation_readiness']['binding']['input_sha256'][0]='d'*64
+    assert m['input_sha256']==['b'*64,'c'*64]
+    with pytest.raises(ValueError,match='differs'):R.describe(m)
+
+
+@pytest.mark.parametrize('inputs',[None,True,{},(),[],['b'*64,None],['B'*64],['short'],[['b'*64]],['b'*64]*5001])
+def test_invalid_cohort_hashes_fail_closed(inputs):
+    m=model();m['input_sha256']=inputs
+    with pytest.raises(ValueError,match='identities required'):R.record_from_model(m)
+
+
+@pytest.mark.parametrize('weights',[None,True,['a'*64],'A'*64,'short'])
+def test_ordered_inputs_do_not_relax_selected_weight_hash(weights):
+    m=model();m['input_sha256']=['b'*64];m['weights_sha256']=weights
+    with pytest.raises(ValueError,match='identities required'):R.record_from_model(m)
