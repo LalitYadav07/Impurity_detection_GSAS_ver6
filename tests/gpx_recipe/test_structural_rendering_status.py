@@ -113,3 +113,36 @@ def test_unhashable_or_excessive_diagnostics_are_unavailable():
     assert summarize(detail) is None
     detail=fixture();detail['renderer']['bypasses']={'x'*2049:1}
     assert summarize(detail) is None
+
+
+def pnc_fixture():
+    return dict(examples=32,independent_native_checks=2,regenerated_examples=0,
+        original_profile_fallback=False,rendering_timing_seconds=dict(forward_curves=.3),
+        renderer=dict(method='native PNC factors plus original float32 CW window sums',
+            requests=32,captures=1,hits=31,full_native_calls=1,structure_factor_only_calls=31,
+            raw_window_sum_calls=32,cached_peak_fortran_calls=0,cache_entries=1,evictions=0,
+            single_bin_noop_wrapper_calls=2,minimum_cell_repeats=32,bypasses={}))
+
+
+def test_pnc_v2_counts_do_not_relabel_anchor_as_fallback_or_fortran():
+    value=summarize(pnc_fixture());assert value==validate(value)
+    assert value['schema']=='radar-structural-rendering-status/v2'
+    c=value['counts'];assert c['full_native_profile_calls']==1 and c['native_capture_attempts']==1
+    assert c['native_fallback_calls']is None and c['native_anchor_checks']is None
+    assert c['raw_window_sum_calls']==32 and c['cached_peak_fortran_calls']==0
+    assert c['minimum_cell_repeats']==32 and c['cached_state_hits']==31
+
+
+@pytest.mark.parametrize('key,value',[
+    ('cached_peak_fortran_calls',1),('minimum_cell_repeats',2),
+    ('cached_state_hits',32),('cache_entries',3),('cache_evictions',2),
+    ('raw_window_sum_calls',True),('full_native_profile_calls',-1)])
+def test_pnc_malformed_counts_fail_without_invented_values(key,value):
+    detail=pnc_fixture();detail['renderer'][key if key not in ('cached_state_hits','cache_evictions','full_native_profile_calls')
+        else dict(cached_state_hits='hits',cache_evictions='evictions',full_native_profile_calls='full_native_calls')[key]]=value
+    assert summarize(detail)is None
+
+
+def test_v2_is_not_silently_accepted_as_old_v1():
+    value=summarize(pnc_fixture());value['schema']='radar-structural-rendering-status/v1'
+    assert validate(value)is None

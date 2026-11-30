@@ -78,6 +78,9 @@ def render_native(source,points,*,kind,check_indices,progress):
     if not np.isfinite(q).all() or np.any(q<=0) or np.any(np.diff(q)<=0):
         raise ValueError('Instrument conversion has no unique finite positive Q grid')
     engine=for_source(source) if kind=='PNT' else None
+    if kind=='PNC':
+        from ..structural_live.optimization.native_pnc_forward import for_source as pnc_for_source
+        engine=pnc_for_source(source,points)
     curves=[];labels=[];native_checks=0;regenerated=0;original_only=False
     timings=dict(geometry_labels=0.,forward_curves=0.,independent_native_checks=0.,native_regeneration=0.)
     for index,point in enumerate(points):

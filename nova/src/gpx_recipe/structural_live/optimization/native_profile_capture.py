@@ -30,6 +30,7 @@ _capture_lock = threading.Lock()
 # zero F². This is necessary to retain dormant reflections without division
 # by F². Unknown drivers keep using the independent full-native path.
 RIETVELD_DRIVERS={'caa9e0aac821043004b54a2382008b2c0d04abb97ac8b057d57be6044880944d'}
+PNC_SINGLE_BIN_ZERO_WRAPPER='263ea0a0e0a337dd89c74de570f924a23d35648c05f9f90c3e8f334c9e698c82'
 
 
 def capture_response(driver, powder, parameters, histdict, axis, histogram,
@@ -107,15 +108,20 @@ def _capture_response(driver,powder,parameters,histdict,axis,histogram,
     originals = {}
     columns = {}
     native_peak_calls = 0
+    native_peak_wrapper_calls = 0
+    single_bin_noop_calls = 0
     stored_entries = 0
     native_result=None;driver_calls=0;driver_result=None
 
     def wrap(name):
         original = getattr(powder, name)
         originals[name] = original
+        try: wrapper_hash=hashlib.sha256(inspect.getsource(original).encode()).hexdigest()
+        except (OSError,TypeError): wrapper_hash=None
+        pnc_single_zero=(kind=='PNC' and name=='getFCJVoigt3' and wrapper_hash==PNC_SINGLE_BIN_ZERO_WRAPPER)
 
         def observed(*args, **kwargs):
-            nonlocal native_peak_calls, stored_entries
+            nonlocal native_peak_calls, native_peak_wrapper_calls, single_bin_noop_calls, stored_entries
             result = original(*args, **kwargs)
             frame = sys._getframe(1)
             try:
@@ -136,7 +142,15 @@ def _capture_response(driver,powder,parameters,histdict,axis,histogram,
                     raise CaptureUnavailable('Native reflection identity changed')
                 if unit and float(reflection[9]) != 1.:
                     raise CaptureUnavailable('Response capture requires unit native F squared')
-                profile = np.asarray(result[0]) if packed_builder is not None else np.asarray(result[0],float)
+                # This exact native wrapper returns literal (0.,1.) for one
+                # point and does not call Fortran. Preserve its zero effect;
+                # never expand an arbitrary scalar or a PNT return.
+                single_zero=(pnc_single_zero and end-begin==1 and len(args[-1])==1
+                    and type(result)is tuple and len(result)==2
+                    and type(result[0])is float and result[0]==0. and not np.signbit(result[0])
+                    and type(result[1])is float and result[1]==1.)
+                profile = (np.zeros(1,dtype=np.float64) if single_zero else
+                    np.asarray(result[0]) if packed_builder is not None else np.asarray(result[0],float))
                 factor = float(reflection[11])
                 if (profile.shape != (end - begin,) or not np.isfinite(profile).all()
                         or not np.isfinite(factor)):
@@ -161,7 +175,9 @@ def _capture_response(driver,powder,parameters,histdict,axis,histogram,
                     remaining=maximum_bytes-required
                     observe_peak(tuple(reflection[:3]),np.asarray(args[:-1],float),
                         np.asarray(result[0]),begin,end,remaining,original)
-                native_peak_calls += 1
+                native_peak_wrapper_calls += 1
+                if single_zero: single_bin_noop_calls += 1
+                else: native_peak_calls += 1
                 return result
             finally:
                 del frame
@@ -224,6 +240,8 @@ def _capture_response(driver,powder,parameters,histdict,axis,histogram,
     return matrix, background, dict(
         method='single native profile pass' if unit else 'already-required native Rietveld pass', native_driver_calls=1,
         native_peak_calls=native_peak_calls, reflections=count,
+        native_peak_wrapper_calls=native_peak_wrapper_calls,
+        pnc_single_bin_noop_calls=single_bin_noop_calls,
         unit_profile_relative_error=error, interpolation=False,
         native_peak_functions_restored=True,no_F_squared_division=True,
         response_storage='original native windows' if packed_builder is not None else 'CSC columns'),native_result
