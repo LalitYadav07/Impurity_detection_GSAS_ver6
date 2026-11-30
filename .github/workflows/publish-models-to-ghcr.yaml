@@ -18,6 +18,7 @@ on:
       - tests/test_preparation_p1_reflection_threads.py
       - tests/test_preparation_native_replay_allocation.py
       - tests/test_preparation_p1_neutron_structure_factors.py
+      - tests/gpx_recipe/test_native_cw_peak_batch.py
       - tests/test_preparation_forced_symmetry_certificate.py
       - benchmarks/structural_campaign/benchmark_native_case_replay.py
       - scripts/ndip_model_campaign.py
@@ -123,6 +124,7 @@ jobs:
             /validation/tests/test_preparation_p1_neutron_structure_factors.py \
             /validation/tests/test_preparation_forced_symmetry_certificate.py \
             /validation/tests/gpx_recipe/test_profile_dispatch.py \
+            /validation/tests/gpx_recipe/test_native_cw_peak_batch.py \
             /validation/tests/gpx_recipe/test_structural_no_change_advisory.py'
       - name: Verify CUDA image and device-independent recovery contracts
         if: inputs.image_variant == 'preparation-cuda'
