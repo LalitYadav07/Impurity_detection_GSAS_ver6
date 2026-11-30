@@ -385,10 +385,10 @@
     "role": "interface"
   },
   "current-start": {
-    "path": "assets/9bf4bedcf48877ccf4de.jpg",
-    "application_version": "0.6.31",
-    "captured": "2026-11-03",
-    "context": "Fresh 0.6.31 NDIP-test session; empty setup and no scientific analyses.",
+    "path": "assets/0476ffea749a0cee90d1.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "Empty NDIP-test 0.7.69 workspace captured during release acceptance; no experiment or private scientific result is shown.",
     "role": "interface"
   },
   "current-live-setup": {
@@ -410,6 +410,13 @@
     "application_version": "0.6.46",
     "captured": "2026-11-04",
     "context": "Local 0.6.46 interface acceptance test. Example message and generated test image only; no experiment data or delivery performed.",
+    "role": "interface"
+  },
+  "archive-current-start-9bf4bedcf48877ccf4de": {
+    "path": "assets/9bf4bedcf48877ccf4de.jpg",
+    "application_version": "0.6.31",
+    "captured": "2026-11-03",
+    "context": "Fresh 0.6.31 NDIP-test session; empty setup and no scientific analyses.",
     "role": "interface"
   }
 }

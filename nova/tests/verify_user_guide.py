@@ -137,6 +137,8 @@ def verify_content(root: Path, expected_version: str | None = None) -> dict:
     main = pages["index.html"]
     if 'experiment-planner.html' in pages:
         assert 'experiment-planner.html' in main.refs, 'The planner guide must remain reachable from the main guide'
+        assert pages['experiment-planner.html'].meta.get('radar-pd-guide-version') == expected_version, \
+            'Planner guide and application versions differ'
     assert main.meta["radar-pd-guide-version"] == expected_version
     assert main.tasks == manifest["tasks"] and len(main.tasks) == len(set(main.tasks))
     assert all(target in main.ids for target in main.copy_targets)

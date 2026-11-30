@@ -4,6 +4,13 @@ This package is the interactive NDIP/NOVA client for RADAR-PD. Analysis uploads 
 inputs, submits the existing `neutrons_radar_pd_analyze_prototype` Galaxy tool,
 recovers jobs from the user's Galaxy history, and renders completed artifacts.
 
+For a first experiment, start with the [current interactive user guide](help/index.html).
+It includes a five-step first result, a map of the workspace tabs, saved-work
+recovery and explanations of the model-training records. The app's **User guide**
+button opens the same bundle in a separate tab. The older manual under
+`docs/user_manual/` documents a different hosted interface and is not the current
+NDIP tutorial.
+
 The Full and Rapid paths share one setup form and one Galaxy submission
 contract. Scientific work remains inside the versioned RADAR-PD batch image.
 
@@ -16,11 +23,11 @@ See [the integration and validation notes](docs/experiment-planner-integration.m
 and [the user guide](help/experiment-planner.html). Count predictions remain
 conditional; software integration checks do not certify experimental accuracy.
 
-## Version 0.6.0
+## Current interactive workflow
 
 The existing Results and Transition tracking views remain available. Transition
-tracking adds an optional **U-Net local features** view; the original selected
-indicators and recurring pattern groups remain the default. U-Net suggestions
+tracking offers **Full-Q U-Net (experimental)** and **Boundary indicators (legacy)**.
+U-Net suggestions
 describe measured-curve morphology, not proven structural or magnetic causes.
 
 Reviewed refinement adds guided battery recipes, explicit phase corrections,
@@ -44,9 +51,9 @@ the actual CPU and memory allocation. See
 [`docs/unified_live_refinement.md`](../docs/unified_live_refinement.md) for source
 identity, native-kernel and release contracts.
 
-## Experiment preparation (development)
+## Experiment preparation
 
-Use **Prepare experiment** in the header to inspect a nuclear parent CIF and
+Use the **Experiment preparation** workspace tab to inspect a nuclear parent CIF and
 each expected instrument-bank profile, choose a finite commensurate model scope,
 and prepare reusable calculations before collecting a scan. **Libraries and
 recovery** shows preparation stages, queued work, failures and portable exports.
@@ -65,18 +72,39 @@ completed epochs, selected checkpoint and trainer time on demand. Missing fields
 remain unrecorded. Trainer time excludes Galaxy queueing, image startup and
 transfer. Held-out simulation validation and actual-scan native fit qualification
 remain separate. Prepared rankings prioritize the reviewed candidates; they do
-not establish a unique subgroup or remove untested alternatives. The CUDA route
-and full experimental handoff still require NDIP hardware acceptance before a
-user-facing preparation release.
+not establish a unique subgroup or remove untested alternatives. The 0.7.69
+NDIP-test acceptance verified four-CPU data generation, GPU training, portable
+CPU reload and saved-library recovery. That small execution test is not a
+qualification of predictive accuracy or of every experimental handoff.
+
+Application versions and trained weights have separate identities. Updating
+RADAR-PD does not retrain or replace a user's saved structural ranking model.
+Each preparation records its parent, bank, candidate scope, training inputs and
+selected weights. Broader research models must be qualified separately before
+being presented as ready for scientific use.
 
 The **User guide** header button opens the bundled screenshot walkthrough in a
 new tab. The guide is served below the current session path, so opening it does
 not navigate away from the analysis or require a separate documentation server.
-Screenshots record version 0.4.34; the guide includes the example configuration,
-temperature mapping and refinement recipe. Licensed ICSD CIF exports are not
+Each screenshot records its application version, date and context. Historical
+0.4.34 examples are labelled and retained separately from current interface
+captures. The guide includes an example configuration, temperature mapping and
+refinement recipe. Licensed ICSD CIF exports are not
 redistributed. Maintain the reviewed bundle in `help/`; `tools/package_user_guide.py`
 prepares a visual-guide export and `tests/verify_user_guide.py` checks every
 asset and download through nginx at both root and NDIP-style session paths.
+
+Edit current task instructions in `tools/user_guide_content.py` and navigation
+in `tools/build_user_guide.py`, then rebuild and verify the bundle:
+
+```sh
+python3 -B nova/tools/build_user_guide.py
+python3 -B nova/tests/verify_user_guide.py --root nova/help --content-only
+```
+
+Run these commands from the repository root. Preserve screenshot provenance and
+check the actual page in a browser after changing layout. A matching version
+heading alone does not establish that instructions or screenshots are current.
 
 ## Facility experiment integration
 

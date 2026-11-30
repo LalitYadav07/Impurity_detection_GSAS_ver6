@@ -20,6 +20,7 @@ from user_guide_content import DOWNLOADS, TASKS, TROUBLESHOOTING
 
 NOVA = Path(__file__).resolve().parents[1]
 DATE = "2026-11-30"
+DOCUMENTATION_REVISION = "2026-11-30-new-user-polish"
 
 CSS = r"""
 :root{color-scheme:light;--ink:#203b32;--green:#195a40;--muted:#62776d;--line:#d4e2d9;--wash:#f2f6f3;--amber:#87541e;--soft:#edf5ee}
@@ -28,6 +29,10 @@ CSS = r"""
 @media(max-width:740px){header.page-head{padding:16px 20px;align-items:flex-start}.version{text-align:right;font-size:11px}.shell{display:block;margin-top:22px;padding:0 16px}.sidebar{position:static;max-height:none;padding:0 0 22px}.sidebar nav{display:grid;grid-template-columns:1fr 1fr;gap:0 15px}.nav-group{grid-column:1/-1;margin-top:11px}.sidebar input{margin-bottom:3px}.nav-note{margin:10px 0;padding-top:10px}.sidebar .utility{display:inline-block;margin:6px 14px 0 0}.routes{grid-template-columns:1fr}.route strong{margin-bottom:3px}.task{padding:20px;margin-bottom:20px}.task-body{gap:18px}.download-grid,.extra-shots{grid-template-columns:1fr}.downloads,.help{padding:20px}.task-footer{flex-direction:column;gap:8px}.dialog-bar{flex-wrap:wrap}.dialog-bar strong{flex-basis:100%}.dialog-image{max-height:70vh}h1{font-size:34px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 @media print{body{background:white}.page-head,.sidebar,.route,.task-footer,.prompt button,.zoom-hint{display:none}.shell{display:block;margin:0;padding:0}.task,.downloads,.help{border:0;padding:18px 0;break-inside:avoid}.task-body{grid-template-columns:1fr 1fr}.task-visual{order:0}details{display:block}.detail-body{display:block}details:not([open])>*:not(summary){display:block}.screen{break-inside:avoid}.foot{border-top:1px solid #aaa}a{color:#111}}
+"""
+
+CSS += r"""
+.quick-start{background:#fff;border:1px solid var(--line);border-radius:10px;padding:25px 28px;margin-bottom:26px}.quick-start .steps{margin:18px 0}.quick-start details:last-child{border-bottom:0}.guide-table-wrap{overflow-x:auto;margin:12px 0}.guide-table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.55}.guide-table th,.guide-table td{padding:12px 13px;vertical-align:top;text-align:left;border-bottom:1px solid var(--line)}.guide-table thead th{background:var(--wash);font-size:12px;color:var(--muted)}.guide-table tbody th{width:30%;font-weight:650}.guide-table p{margin:0}.trail{font-size:12px;color:var(--muted);margin-bottom:12px}.trail strong{color:var(--green)}.term-list{display:grid;grid-template-columns:minmax(130px,1fr) 3fr;gap:10px 20px;margin:16px 0}.term-list dt{font-weight:650}.term-list dd{margin:0}.route-note{font-size:14px;max-width:860px}.guide-table-wrap:focus-visible{outline:3px solid #d38330;outline-offset:2px}@media(max-width:740px){.quick-start{padding:20px}.guide-table{font-size:13px}.guide-table th,.guide-table td{padding:10px 8px}.term-list{grid-template-columns:1fr;gap:3px}.term-list dd{margin-bottom:13px}}
 """
 
 JS = r"""
@@ -127,6 +132,82 @@ DIAGRAMS = {
         ("Resume existing watch", "Continue discovery for the same saved scope.")]),
 }
 
+TRAILS = {
+    "start": "NDIP → RADAR-PD Interactive → Analysis",
+    "prepare-experiment": "Workspace header → Experiment preparation",
+    "live-setup": "Analysis → Live → Guided Live setup",
+    "inputs": "Analysis → Live → Analysis setup",
+    "check": "Analysis → Live → Check experiment and inputs",
+    "monitor": "Analysis → Live → Start monitoring",
+    "fit": "Analysis → Live → Results",
+    "trends": "Analysis → Live → Results",
+    "transitions": "Analysis → Live → Transition tracking",
+    "refine": "Analysis → Live → Refinement → Recipe",
+    "refined-results": "Analysis → Live → Refinement → Refined results",
+    "models": "Analysis → Live → Refinement → Model exploration",
+    "live-acquisition": "Analysis → Live → Live acquisition · configured POWGEN sessions",
+    "recover": "Analysis → Open Previous Run or Live → saved-work controls",
+    "contact": "Top bar → Contact developer",
+    "finish": "Top bar → End session",
+}
+
+WORKSPACE_MAP = [
+    ("Analysis", "Main workspace tab", "Start a Single pattern analysis or use Live for an IPTS series."),
+    ("Single pattern / Live", "Analysis setup rail", "Choose a file, or choose an experiment and completed reduced scans. Live also works with scans collected earlier."),
+    ("Results", "Inside Live", "Inspect the original phase-identification fit and trends across completed scans."),
+    ("Transition tracking", "Inside Live", "Compare patterns across scans and inspect changes. A detected change is a prompt for review, not an identified structure."),
+    ("Refinement", "Inside Live", "Use Recipe for reviewed refinement, Refined results for its outcomes, and Model exploration for magnetic or structural hypotheses."),
+    ("Live acquisition", "Inside Live, when configured for POWGEN", "Inspect provisional snapshots while a run is collecting. This is separate from the completed-scan queue."),
+    ("Experiment preparation", "Main workspace tab", "Prepare reusable model calculations and train a structural ranking model for a chosen parent and candidate scope."),
+    ("Experiment Planner", "Main workspace tab", "Simulate a proposed measurement before collecting it; this is separate from analyzing a measured scan."),
+]
+
+RECOVERY_ACTIONS = [
+    ("Refresh saved results / Load saved campaigns", "Read saved jobs and outputs; no new scientific fit is submitted."),
+    ("Restore stopped watch", "Open the saved experiment and settings. Monitoring stays stopped."),
+    ("Recover original work", "Reconnect a preparation to its original jobs. Inspect their status before continuing pending work."),
+    ("Import portable library", "Copy completed preparation assets. It does not reconnect the original running jobs."),
+    ("Resume existing watch / Resume pending work / Continue saved campaign", "Continue the corresponding reviewed workflow. This can submit remaining scientific work."),
+    ("Use saved campaign setup", "Create a draft for a new plan. Review and approve it before starting new calculations."),
+    ("Refine this structural model", "Open the recipe path for the exact selected GPX. Starting a refinement is a separate action."),
+]
+
+GLOSSARY = [
+    ("IPTS", "The experiment proposal identifier. One IPTS can contain several samples, temperatures and runs."),
+    ("Scan / acquisition", "One recorded measurement. Check its run number, sample identity and conditions before combining it with other scans."),
+    ("Bank / histogram", "A detector-bank pattern used in a fit. Two banks from one scan are not two different samples."),
+    ("Galaxy History", "The saved inputs, jobs and outputs behind the viewer. Closing a browser tab does not delete these records."),
+    ("GPX", "A GSAS-II project containing the data, model and refinement state. Open the selected GPX in the hosted GSAS-II desktop for native inspection."),
+    ("Recipe", "The reviewed sequence of refinement stages applied to a selected starting project."),
+    ("Physical candidate", "A proposed crystal or magnetic structure to test by calculating and refining its pattern."),
+    ("Trained ranking model", "Learned weights that order the prepared structural candidates. These weights belong to a saved preparation library; they are separate from the physical structures and application version."),
+]
+
+
+def table(headers: tuple, rows: list) -> str:
+    head = ''.join(f'<th scope="col">{e(value)}</th>' for value in headers)
+    body = ''.join('<tr><th scope="row">' + e(row[0]) + '</th>' +
+                   ''.join('<td>' + e(value) + '</td>' for value in row[1:]) + '</tr>'
+                   for row in rows)
+    return f'<div class="guide-table-wrap" tabindex="0" role="region" aria-label="{e(headers[0])}"><table class="guide-table"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+
+
+def onboarding() -> str:
+    navigation = table(("Control", "Where it is", "When to use it"), WORKSPACE_MAP)
+    return f'''<section class="quick-start" id="first-result">
+<p class="kicker">First visit</p><h2>Your first result, in five steps</h2>
+<p>Start in <b>Analysis</b>. You can inspect a measured nuclear fit before preparing any magnetic or structural ranking model.</p>
+<ol class="steps">
+<li><a href="#start">Open RADAR-PD Interactive</a> in the intended Galaxy History. The viewer opens first; scientific analysis starts only when you request it.</li>
+<li>Choose <b>Live</b> for an IPTS, then <a href="#live-setup">Guided Live setup</a>. Choose <a href="#single-pattern">Single pattern</a> if you have one reduced file.</li>
+<li><a href="#inputs">Select the exact sample, bank, candidate structures and matching instrument profile</a>. Start with a small selection you can inspect.</li>
+<li>In <b>Live</b>, <a href="#check">Check experiment and inputs</a>, then <b>Test latest scan</b>. In <b>Single pattern</b>, review the inputs, then choose <b>Run analysis on NDIP</b>. Inspect the resulting fit and review notices.</li>
+<li>For a series, <a href="#monitor">Start monitoring</a>. In the Live workspace, continue to <a href="#refine">Refinement</a> or <a href="#models">Model exploration</a> when you need further fitting. Keep the published native GPX with any result you want to inspect or reuse.</li>
+</ol>
+<details id="workspace-map"><summary>Where are the tabs and what do they do?</summary><p>Changing a tab changes the view; it does not by itself start a calculation. Some controls appear only after selecting an experiment or a result.</p>{navigation}</details>
+<details id="actions-and-jobs"><summary>Which recovery buttons can submit more work?</summary>{table(("Action", "Effect"), RECOVERY_ACTIONS)}</details>
+</section>'''
+
 
 def app_version() -> str:
     match = re.search(r'^version\s*=\s*"([^"]+)"', (NOVA / "pyproject.toml").read_text(), re.M)
@@ -155,6 +236,13 @@ def import_capture(root: Path, captures: dict, capture_id: str, source: Path,
     path = "assets/" + hashlib.sha256(raw).hexdigest()[:20] + "." + extension
     (root / "assets").mkdir(exist_ok=True)
     (root / path).write_bytes(raw)
+    previous = captures.get(capture_id)
+    if previous and previous["path"] != path:
+        # A replacement must not orphan the older image or erase its provenance.
+        if not any(key != capture_id and item["path"] == previous["path"]
+                   for key, item in captures.items()):
+            archive_id = "archive-" + capture_id + "-" + Path(previous["path"]).stem
+            captures[archive_id] = dict(previous)
     captures[capture_id] = dict(path=path, application_version=version, captured=date,
                                 context=context, role="interface")
 
@@ -166,8 +254,11 @@ def visual(task: dict, captures: dict, version: str) -> str:
         capture_id = task.get("shot")
     if capture_id:
         shot = captures[capture_id]
-        historical = shot["role"] == "historical_example"
-        label = ("Historical example" if historical else "Interface capture") + " · app " + shot["application_version"]
+        historical_example = shot["role"] == "historical_example"
+        older_interface = shot["application_version"] != version
+        historical = historical_example or older_interface
+        label = ("Historical example" if historical_example else
+                 "Earlier interface" if older_interface else "Interface capture") + " · app " + shot["application_version"]
         guidance = "Follow the current control names in the steps; this recorded layout is older." if historical else ""
         alt = task["title"] if is_current_override else task.get("alt", task["title"])
         return f'''<figure class="screen task-visual">
@@ -200,14 +291,14 @@ def build(root: Path) -> dict:
         if task.get("extra_shots"):
             images = "".join(visual(dict(id=shot, title=alt, alt=alt, shot=shot), captures, version)
                              for shot, alt in task["extra_shots"])
-            details += '<details><summary>See the current Live panel and launch form</summary><div class="extra-shots">' + images + '</div></details>'
+            details += '<details><summary>See Live panel and launch-form examples</summary><div class="extra-shots">' + images + '</div></details>'
         prompt = ""
         if task.get("prompt"):
             prompt = f'<div class="prompt"><div class="prompt-head"><strong>Example text to adapt</strong><button type="button" data-copy="prompt-{e(task["id"])}">Copy example</button></div><pre id="prompt-{e(task["id"])}">{e(task["prompt"])}</pre><p>{e(task["prompt_note"])}</p></div>'
         notice = f'<p>{task["notice"]}</p>' if task.get("notice") else ""
         next_link = f'<a href="#{e(TASKS[number]["id"])}">Next: {e(TASKS[number]["title"])} →</a>' if number < len(TASKS) else '<a href="#downloads">Example files →</a>'
         cards.append(f'''<article class="task" id="{e(task['id'])}" data-task="{e(task['id'])}">
-<div class="task-head"><p class="kicker">{e(task['group'])} · {number:02}</p><h2>{e(task['title'])}</h2><p>{e(task['purpose'])}</p></div>
+<div class="task-head"><p class="kicker">{e(task['group'])} · {number:02}</p><h2>{e(task['title'])}</h2><p class="trail"><strong>Find it:</strong> {e(TRAILS[task['id']])}</p><p>{e(task['purpose'])}</p></div>
 <div class="task-body">{visual(task, captures, version)}<div class="directions"><ol class="steps">{steps}</ol><div class="expected"><strong>What you should see</strong><p>{task['expected']}</p></div>{notice}{prompt}</div></div>
 <div class="task-details">{details}</div><div class="task-footer"><a href="#top">Back to start ↑</a>{next_link}</div></article>''')
     downloads = "".join(f'<div class="download-item"><a href="inputs/{e(name)}" download>{e(title)}</a><p>{e(note)}</p></div>' for name, title, note in DOWNLOADS)
@@ -218,14 +309,16 @@ def build(root: Path) -> dict:
     html = f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="radar-pd-guide-version" content="{e(version)}"><title>RADAR-PD {e(version)} — user guide</title><link rel="stylesheet" href="guide.css"></head>
 <body id="top"><a class="skip" href="#main">Skip to guide</a><header class="page-head"><a class="brand" href="#top">RADAR-PD user guide</a><span class="version">Guide for application {e(version)}<br>Updated {e(DATE)}</span></header>
-<div class="shell"><aside class="sidebar"><label for="task-search">Find a task or control</label><input id="task-search" type="search" placeholder="Try profile, restore, error bars…" aria-controls="main"><nav aria-label="Guide tasks">{''.join(nav)}</nav>{planner_link}<a class="utility" href="#downloads">Example files</a><a class="utility" href="#help">Troubleshooting</a><a class="utility" href="reference-0.4.34.html">Archived AGES walkthrough</a><p class="nav-note">Keep your RADAR-PD session open while reading. This guide opens in a separate tab.</p></aside>
+<div class="shell"><aside class="sidebar"><label for="task-search">Find a task or control</label><input id="task-search" type="search" placeholder="Try profile, restore, error bars…" aria-controls="main"><a class="utility" href="#first-result">First result · five steps</a><a class="utility" href="#workspace-map">Tab map</a><nav aria-label="Guide tasks">{''.join(nav)}</nav>{planner_link}<a class="utility" href="#terms">Terms used in the app</a><a class="utility" href="#downloads">Example files</a><a class="utility" href="#help">Troubleshooting</a><a class="utility" href="reference-0.4.34.html">Archived AGES walkthrough</a><p class="nav-note">Keep your RADAR-PD session open while reading. This guide opens in a separate tab.</p></aside>
 <main id="main"><section class="intro"><p class="kicker">From your data to an inspected result</p><h1>Start with one result.<br>Then follow your experiment.</h1><p class="lead">Choose your starting point, check the inputs, and inspect the fit. Refinement and model searches are optional next steps.</p>
 <div class="routes">{planner_route}<a class="route" href="#live-setup"><strong>I have an IPTS</strong><span>Use Live and the guided setup. Existing scans work too.</span></a><a class="route" href="#single-pattern"><strong>I have a diffraction file</strong><span>Use Single pattern with a matching profile and candidate library.</span></a><a class="route" href="#recover"><strong>I have saved work</strong><span>Restore results or a stopped watch from the same Galaxy History.</span></a></div>
-<p class="scope-note"><b>A first Live result:</b> open the workspace, use the guided setup, choose inputs, check one scan, then start monitoring. The instructions use current {e(version)} controls. Each screenshot identifies its own version and date; the public AGES images document the older 0.4.34 example.</p></section>
+<p class="scope-note">The steps describe application {e(version)}. Screenshots carry their own version and date: use the current control names when an older example differs. The archived AGES walkthrough is a worked example, not a required setup for your experiment.</p></section>
+{onboarding()}
 <p id="search-status" class="search-status" role="status" aria-live="polite"></p><p id="search-empty" class="empty" hidden>No matching task. Try a visible control name or clear the search.</p>
 {''.join(cards)}
 <section class="downloads" id="downloads"><p class="kicker">Reference material</p><h2>Example files and the archived walkthrough</h2><p>These files belong to the recorded POWGEN IPTS-2767 Al₂O₃/MgO example. They demonstrate formats and choices; review them for your own experiment.</p><div class="download-grid">{downloads}</div><p>Prepare CIFs from a source you may use. Licensed ICSD exports are not included.</p><div class="reference-callout"><a href="reference-0.4.34.html"><b>Open the complete 0.4.34 AGES walkthrough →</b></a><br>17 screenshot-led lessons and 253 field-by-field choices, preserved as a dated reference. Its recorded results are historical evidence; current procedures are above.</div></section>
 <section class="help" id="help"><p class="kicker">When something does not look right</p><h2>Find the next check</h2>{help_items}</section>
+<section class="help" id="terms"><p class="kicker">Quick reference</p><h2>Terms used in the app</h2><dl class="term-list">{''.join('<dt>' + e(term) + '</dt><dd>' + e(meaning) + '</dd>' for term, meaning in GLOSSARY)}</dl></section>
 <footer class="foot"><p>RADAR-PD guide for {e(version)} · {DATE}. Guide generation submits no scientific jobs. Scientific results and source permissions remain tied to their original experiment. Screenshot provenance is recorded in <a href="screenshot-sources.json">screenshot sources</a>.</p></footer></main></div>
 <dialog id="image-dialog" aria-labelledby="image-title"><div class="dialog-bar"><strong id="image-title">Recorded screen</strong><button id="actual-size" type="button">Actual pixels</button><button id="close-image" type="button">Close</button></div><div class="dialog-image" id="dialog-image"><img id="full-image" alt=""></div><p class="dialog-caption" id="image-caption"></p></dialog><div id="copy-status" class="toast" role="status" aria-live="polite" hidden></div><script src="guide.js" defer></script></body></html>
 '''
@@ -235,6 +328,7 @@ def build(root: Path) -> dict:
     files = {path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
              for path in sorted(root.rglob("*")) if path.is_file() and path.name != "manifest.json"}
     manifest = dict(schema="radar-pd-user-guide/v2", application_version=version,
+                    documentation_revision=DOCUMENTATION_REVISION,
                     pages=["index.html", "reference-0.4.34.html"] + (["experiment-planner.html"] if planner else []),
                     reference_version="0.4.34", reference_statistics=dict(lessons=17, options=253, rendered_options=254, screenshot_templates=53),
                     tasks=[task["id"] for task in TASKS],
