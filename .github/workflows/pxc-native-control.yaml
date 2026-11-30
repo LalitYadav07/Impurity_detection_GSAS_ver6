@@ -7,7 +7,7 @@ on:
         description: Bounded native case
         type: choice
         default: diagnostic
-        options: [diagnostic, full]
+        options: [diagnostic, full, raw]
 
 # This workflow builds and loads a private-to-job test image. It never pushes
 # an image, deploys, modifies an active worker, or accepts experimental inputs.
@@ -61,12 +61,15 @@ jobs:
               export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}/qualification/tests"
               python /qualification/tests/pnc_output_preflight.py /qualification/output \
                 "$PNC_EXPECTED_UID" "$PNC_EXPECTED_GID" &&
+              manifest=/qualification/tests/controls/pnc-source-manifest.json
+              if [ "$PNC_TEST_CASE" = raw ]; then manifest=/qualification/tests/controls/pnc-raw-source-manifest.json; fi
               python /qualification/tests/pnc_native_preflight.py \
-                /qualification/tests/controls/pnc-source-manifest.json /qualification/tests \
+                "$manifest" /qualification/tests \
                 /qualification/output/PREFLIGHT.json &&
               case "$PNC_TEST_CASE" in
                 diagnostic) test_file=pnc_capture_diagnostic.py; body_seconds=90; export PNC_QUALIFICATION_OUTPUT=/qualification/output/diagnostic ;;
                 full) test_file=pnc_native_qualification.py; body_seconds=180; export PNC_QUALIFICATION_OUTPUT=/qualification/output/native ;;
+                raw) test_file=pnc_raw_window_qualification.py; body_seconds=180; export PNC_QUALIFICATION_OUTPUT=/qualification/output/raw ;;
                 *) echo "Unknown bounded PNC case" >&2; exit 2 ;;
               esac &&
               timeout --signal=TERM --kill-after=15s "$body_seconds"s python -m pytest -q \
@@ -88,7 +91,7 @@ jobs:
           assert all(not p.is_symlink() and (p.is_file() or p.is_dir()) for p in entries)
           files=[p for p in entries if p.is_file()]
           case=os.environ['PNC_TEST_CASE']
-          assert case in ('diagnostic','full')
+          assert case in ('diagnostic','full','raw')
           max_files,max_bytes=(64,8*1024**2) if case=='diagnostic' else (512,32*1024**2)
           assert len(files)<=max_files and sum(p.stat().st_size for p in files)<=max_bytes
           PY_LIMIT

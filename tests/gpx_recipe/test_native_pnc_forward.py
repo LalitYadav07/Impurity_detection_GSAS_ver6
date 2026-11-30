@@ -45,17 +45,26 @@ def source(monkeypatch):
         _values=lambda theta,**kw:(theta,np.asarray(theta)))
     class Batch:
         bad=False
+        wrapper=object()
+        def __init__(self):
+            class Sum:
+                calls=0
+                def __call__(inner,nr,ng,nx,heights,bounds,mapping,pointers,total,raw,signal):
+                    inner.calls+=1
+                    for row in range(nr):
+                        low,high=bounds[row];start=pointers[mapping[row]]
+                        signal[low:high]+=heights[row]*raw[start:start+high-low]
+                    if self.bad:signal+=1.
+                    return 0
+            self.library=NS(native_peak_group_sum=Sum())
         def _check(self):pass
         def render(self,records,axis,**kw):
-            out=np.zeros(5)
-            for i,height in enumerate(records.heights):
-                a,b=records.bounds[i];out[a:b]+=height*kernels[int(records.row_ids[i,0])]
-            return out+(1. if self.bad else 0.)
+            pytest.fail('The raw-window candidate must not recalculate a Fortran peak batch')
     batch=Batch();monkeypatch.setattr(p.CW,'for_profile',lambda math:batch)
     def capture(*args,**kw):
         curve=kw['evaluate']()
         for i,(a,b)in enumerate([(0,3),(2,5)]):
-            kw['observe_peak'](tuple(refs[i,:3]),np.array([i+1.,1.,1.,.01]),kernels[i],a,b,1_000_000,None)
+            kw['observe_peak'](tuple(refs[i,:3]),np.array([i+1.,1.,1.,.01]),kernels[i],a,b,1_000_000,batch.wrapper)
         return None,bg.copy(),{'native_driver_calls':1},curve
     monkeypatch.setattr(p,'capture_rietveld_response',capture)
     prepare([0.,0.])
@@ -77,6 +86,16 @@ def test_one_native_capture_then_native_factors_and_original_batch(source):
     assert e.bytes<=e.maximum_bytes and len(e.cache)==1
     assert not next(iter(e.cache.values()))['factors'].flags.writeable
     assert np.isfinite(first).all()
+
+
+def test_raw_window_hits_use_only_the_sum_helper_after_one_capture(source):
+    s,b=source;e=engine(source)
+    for point in ([0.,0.],[.2,0.],[.4,0.]):e.evaluate(point)
+    assert s.full_calls==1 and e.captures==1 and e.factor_calls==2
+    assert b.library.native_peak_group_sum.calls==3  # anchor plus two hits
+    report=e.diagnostics()
+    assert report['cached_peak_fortran_calls']==0 and report['raw_window_sum_calls']==3
+    assert report['raw_window_cached_bytes']>0 and e.bytes<=e.maximum_bytes
 
 
 def test_unique_cells_use_original_renderer_without_constructing_adapter(source,monkeypatch):
@@ -119,6 +138,24 @@ def test_bad_batch_anchor_is_rejected_without_repeating_completed_native(source)
     np.testing.assert_array_equal(e.evaluate([0.,0.]),expected)
     assert s.full_calls==before+1 and not e.cache and e.rejected
     e.evaluate([.2,0.]);assert s.full_calls==before+2 and e.captures==1
+
+
+def test_corruption_of_actual_raw_sum_rejects_anchor_without_duplicate_native(source,monkeypatch):
+    from gpx_recipe.structural_live.optimization.native_cw_window_sum import CWRawWindowSum
+    original=CWRawWindowSum.render
+    def corrupt(self,heights):
+        result=original(self,heights)
+        result[0]+=1.
+        return result
+    monkeypatch.setattr(CWRawWindowSum,'render',corrupt)
+    s,_=source;e=engine(source)
+    first=e.evaluate([0.,0.])
+    assert s.full_calls==1 and not e.cache
+    assert e.bypasses['raw-window anchor is not array-identical']==1
+    second=e.evaluate([.2,0.])
+    assert s.full_calls==2 and e.captures==1
+    np.testing.assert_array_equal(first,s.native([0.,0.]))
+    np.testing.assert_array_equal(second,s.native([.2,0.]))
 
 
 def test_completed_native_return_survives_capture_metadata_failure(source,monkeypatch):
@@ -165,7 +202,7 @@ def test_numeric_cache_counts_nested_arrays_backing_storage_and_bank_hkls(source
     e=engine(source);e.evaluate([0.,0.])
     entry=next(iter(e.cache.values()))
     expected=p._numeric_bytes({k:v for k,v in entry.items() if k not in ('bank','sg')},
-                              entry['bank'].hkls,entry['bank'].background,entry['bank'].cache)
+                              entry['bank'].hkls,entry['bank'].background,entry['bank'].cache,entry['raw_windows']._arrays)
     assert e.bytes==expected and expected>=refs['nested']['table'].nbytes+entry['bank'].hkls.nbytes
     original=np.arange(100.,dtype=np.float64)
     assert p._numeric_bytes(original[:2],{'again':original[50:]})==original.nbytes
@@ -207,8 +244,8 @@ def test_one_bin_noop_is_omitted_without_renumbering_remaining_reflections(sourc
     refs=s.fast.native.histo_phases[0]['bank']['Reflection Lists']['phase']['RefList']
     def capture(*args,**kw):
         value=kw['evaluate']()
-        kw['observe_peak'](tuple(refs[0,:3]),np.array([1.,1.,1.,.01]),np.asarray(0.),0,1,100000,None)
-        kw['observe_peak'](tuple(refs[1,:3]),np.array([2.,1.,1.,.01]),np.array([.1,.4,.3],np.float32),2,5,100000,None)
+        kw['observe_peak'](tuple(refs[0,:3]),np.array([1.,1.,1.,.01]),np.asarray(0.),0,1,100000,source[1].wrapper)
+        kw['observe_peak'](tuple(refs[1,:3]),np.array([2.,1.,1.,.01]),np.array([.1,.4,.3],np.float32),2,5,100000,source[1].wrapper)
         return None,np.full(5,.25),{'pnc_single_bin_noop_calls':1},value
     monkeypatch.setattr(p,'capture_rietveld_response',capture)
     e=engine(source);e.evaluate([0.,0.])
@@ -223,7 +260,7 @@ def test_one_bin_vector_is_not_assumed_to_be_native_scalar_noop(source,monkeypat
     s,_=source
     def capture(*args,**kw):
         value=kw['evaluate']()
-        kw['observe_peak']((1.,0.,0.),np.array([1.,1.,1.,.01]),np.zeros(1),0,1,100000,None)
+        kw['observe_peak']((1.,0.,0.),np.array([1.,1.,1.,.01]),np.zeros(1),0,1,100000,source[1].wrapper)
         return None,np.full(5,.25),{},value
     monkeypatch.setattr(p,'capture_rietveld_response',capture)
     e=engine(source);e.evaluate([0.,0.])

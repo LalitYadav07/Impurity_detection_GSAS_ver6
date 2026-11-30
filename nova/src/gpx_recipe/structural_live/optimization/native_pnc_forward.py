@@ -3,8 +3,8 @@
 The first state uses the unchanged native driver. Its real peak calls supply
 ordered positions, widths and windows; no zero profile is substituted. A
 separate batch reproduces that anchor exactly before the records are cached.
-Later states still call native StructureFactor2, then batch the same original
-peak kernels. This is not an intensity-normalization or scattering model.
+Later states still call native StructureFactor2, then sum the captured original
+float32 peak kernels without calling their Fortran routines again. This is not an intensity-normalization or scattering model.
 """
 from collections import Counter, OrderedDict
 import copy
@@ -14,6 +14,7 @@ import numpy as np
 from ...live import native_cw_peak_batch as CW
 from .native_profile_capture import CaptureUnavailable, capture_rietveld_response
 from .profile_cache import NativeProfileBank
+from .native_cw_window_sum import CWRawCapture
 
 MAXIMUM_BYTES = 64 * 1024**2
 MAX_CELLS = 2
@@ -149,10 +150,9 @@ class NativePNCForward:
         if f2.shape != entry['factors'].shape or f2.dtype != np.float64 or not np.isfinite(f2).all() or np.any(f2 < 0):
             raise ValueError('Complete native squared factors required')
         # Original getPowderProfile evaluates refl[11] * refl[9] first.
-        ids = entry['ids'][:, 0]
+        ids = entry['raw_windows'].ordinals
         heights = entry['factors'][ids] * f2[ids]
-        records = CW.prepare_records(entry['parameters'], heights, entry['bounds'], entry['ids'])
-        signal = self.batch.render(records, entry['axis'], scope=CW.SCOPE, maximum_bytes=self.entry_budget)
+        signal = entry['raw_windows'].render(heights)
         self.batch_calls += 1
         curve = np.zeros_like(self.source.fast.x, dtype=np.float64)
         curve[self.source.fast.slice] = signal + entry['background']
@@ -165,6 +165,11 @@ class NativePNCForward:
         lookup = {tuple(row[:3]): i for i, row in enumerate(refs)}
         if len(lookup) != len(refs):
             return self._native(point, 'ambiguous reflection identities')
+        try:
+            raw_capture = CWRawCapture(self.batch,np.ascontiguousarray(s.fast.x[s.fast.slice],dtype=np.float64),
+                maximum_bytes=self.entry_budget)
+        except CW.BatchUnavailable as error:
+            return self._native(point,str(error))
         rows = []; owned = []
         def observe(hkl, parameters, profile, begin, end, remaining, function):
             if hkl not in lookup or len(rows)*80+80 > remaining:
@@ -178,6 +183,10 @@ class NativePNCForward:
                     raise CaptureUnavailable('Unproved one-bin PNC return')
                 self.single_bin_noop_windows+=1
                 return
+            try:
+                raw_capture.append(lookup[hkl],parameters,profile,begin,end,remaining,function)
+            except CW.BatchUnavailable as error:
+                raise CaptureUnavailable(str(error)) from error
             rows.append((lookup[hkl], np.asarray(parameters, np.float64).copy(), int(begin), int(end)))
         def evaluate():
             self.native_calls += 1
@@ -206,7 +215,12 @@ class NativePNCForward:
         if indices != sorted(set(indices)) or not rows:
             self.rejected.add(key); self.bypasses['unordered or empty capture'] += 1
             return curve
-        axis = np.ascontiguousarray(s.fast.x[s.fast.slice], dtype=np.float64)
+        try:
+            raw_windows = raw_capture.seal()
+        except CW.BatchUnavailable as error:
+            self.rejected.add(key);self.bypasses[str(error)]+=1
+            return curve
+        axis = raw_windows.axis
         full_background = np.zeros_like(s.fast.x, dtype=np.float64)
         full_background[s.fast.slice] = background
         try:
@@ -224,21 +238,21 @@ class NativePNCForward:
             factors=refs[:, 11].copy(), parameters=np.array([r[1] for r in rows], np.float64),
             bounds=np.array([[r[2],r[3]] for r in rows], np.int64),
             ids=np.array([[i,0] for i in indices], np.int64), axis=axis.copy(),
-            background=np.array(background, np.float64, copy=True), proof=proof)
+            background=np.array(background, np.float64, copy=True), proof=proof, raw_windows=raw_windows)
         try:
             reconstructed = self._batch_curve(entry, np.array(refs[:,9], np.float64, copy=True))
         except CW.BatchUnavailable as error:
             self.rejected.add(key); self.bypasses[str(error)] += 1
             return curve
         if not np.array_equal(reconstructed, curve):
-            self.rejected.add(key); self.bypasses['batch anchor is not array-identical'] += 1
+            self.rejected.add(key); self.bypasses['raw-window anchor is not array-identical'] += 1
             return curve
         # The copied reflection dictionary can contain nested form-factor
         # arrays. NativeProfileBank also owns hkls/background copies. Count
         # those buffers, but not its shared source/native context or SG data.
         try:
             size = _numeric_bytes({k:v for k,v in entry.items() if k not in ('bank','sg')},
-                                  bank.hkls, bank.background, bank.cache)
+                                  bank.hkls, bank.background, bank.cache, raw_windows._arrays)
         except ValueError as error:
             self.rejected.add(key); self.bypasses[str(error)] += 1
             return curve
@@ -306,9 +320,12 @@ class NativePNCForward:
             self.seconds += time.monotonic() - start
 
     def diagnostics(self):
-        return dict(method='native PNC factors plus captured exact-cell CW records', requests=self.requests,
+        return dict(method='native PNC factors plus original float32 CW window sums', requests=self.requests,
             hits=self.hits, captures=self.captures, full_native_calls=self.native_calls,
             structure_factor_only_calls=self.factor_calls, batch_calls=self.batch_calls,
+            batch_calls_semantics="legacy alias for raw window sum calls; no peak recomputation",
+            raw_window_sum_calls=self.batch_calls, cached_peak_fortran_calls=0,
+            raw_window_cached_bytes=sum(e['raw_windows'].numeric_bytes for e in self.cache.values()),
             single_bin_noop_wrapper_calls=self.single_bin_noop_windows,
             candidate_repeated_cells=len(self.repeated_cells), cache_entries=len(self.cache),
             numeric_cache_bytes=self.bytes, maximum_numeric_cache_bytes=self.maximum_bytes,

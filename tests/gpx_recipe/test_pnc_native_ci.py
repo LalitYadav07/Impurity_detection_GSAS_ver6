@@ -23,7 +23,7 @@ def test_only_explicit_dispatch_and_no_publish_permission():
     trigger=d.get('on',d.get(True))
     assert set(trigger)=={'workflow_dispatch'}
     assert trigger['workflow_dispatch']['inputs']['case_type']==dict(
-        description='Bounded native case',type='choice',default='diagnostic',options=['diagnostic','full'])
+        description='Bounded native case',type='choice',default='diagnostic',options=['diagnostic','full','raw'])
     assert d['permissions'] == {'contents': 'read'}
     assert 'push:' not in WORKFLOW.read_text() and 'docker push' not in WORKFLOW.read_text()
 
@@ -110,7 +110,7 @@ def test_actual_retention_gate_rejects_unbounded_or_linked_payloads(tmp_path, ca
 
 
 @pytest.mark.parametrize('case,expected',[('diagnostic','pnc_capture_diagnostic.py 90'),
-                                         ('full','pnc_native_qualification.py 180'),('other',None)])
+                                         ('full','pnc_native_qualification.py 180'),('raw','pnc_raw_window_qualification.py 180'),('other',None)])
 def test_case_selector_is_fixed_and_rejects_unknown(case,expected):
     text=document()['jobs']['public-pnc']['steps'][2]['run']
     selector='case "$PNC_TEST_CASE" in'+text.split('case "$PNC_TEST_CASE" in',1)[1].split('esac',1)[0]+'esac'
