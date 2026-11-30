@@ -23,7 +23,7 @@ def test_only_explicit_dispatch_and_no_publish_permission():
     trigger=d.get('on',d.get(True))
     assert set(trigger)=={'workflow_dispatch'}
     assert trigger['workflow_dispatch']['inputs']['case_type']==dict(
-        description='Bounded native case',type='choice',default='diagnostic',options=['diagnostic','full','raw'])
+        description='Bounded native case',type='choice',default='diagnostic',options=['diagnostic','full','raw','timing'])
     assert d['permissions'] == {'contents': 'read'}
     assert 'push:' not in WORKFLOW.read_text() and 'docker push' not in WORKFLOW.read_text()
 

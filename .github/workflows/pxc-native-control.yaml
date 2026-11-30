@@ -7,7 +7,7 @@ on:
         description: Bounded native case
         type: choice
         default: diagnostic
-        options: [diagnostic, full, raw]
+        options: [diagnostic, full, raw, timing]
 
 # This workflow builds and loads a private-to-job test image. It never pushes
 # an image, deploys, modifies an active worker, or accepts experimental inputs.
@@ -35,6 +35,7 @@ jobs:
           docker image inspect pnc-native-qualification:test --format '{{.Id}}' > /tmp/pnc-image-id
           docker image inspect pnc-native-qualification:test --format '{{json .Config.User}}' > /tmp/pnc-image-user.json
       - name: Verify metadata then run one bounded public native test
+        if: ${{ inputs.case_type != 'timing' }}
         timeout-minutes: 4
         shell: bash
         run: |
@@ -78,6 +79,46 @@ jobs:
                 "/qualification/tests/$test_file" &&
               python -c "import xml.etree.ElementTree as E; c=E.parse(\"/qualification/output/NATIVE-TEST.xml\").findall(\".//testcase\"); assert len(c)==1 and all(all(x.find(t) is None for t in (\"failure\",\"error\",\"skipped\")) for x in c)"
             '
+      - name: Run one released matched PNC timing plan
+        if: ${{ inputs.case_type == 'timing' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pnc-native-receipts
+          cp /tmp/pnc-image-id pnc-native-receipts/image-id.txt
+          cp /tmp/pnc-image-user.json pnc-native-receipts/image-config-user.json
+          name="pnc-timing-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          timeout --signal=TERM --kill-after=15s 270s docker run --rm \
+            --name "$name" --user "$(id -u):$(id -g)" \
+            --runtime=runc --network=none --read-only --cpus=1 \
+            --memory=8g --memory-swap=8g --pids-limit=256 \
+            --cap-drop=ALL --security-opt=no-new-privileges \
+            --tmpfs /tmp:rw,nosuid,size=512m \
+            -v "$PWD/tests:/workspace/tests:ro" \
+            -v "$PWD/nova:/workspace/nova:ro" \
+            -v "$PWD/.github/workflows:/workspace/.github/workflows:ro" \
+            -v "$PWD/pnc-native-receipts:/qualification/output:rw" \
+            -e CUDA_VISIBLE_DEVICES= -e NVIDIA_VISIBLE_DEVICES=void \
+            -e HOME=/tmp -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
+            -e PNC_EXPECTED_UID="$(id -u)" -e PNC_EXPECTED_GID="$(id -g)" \
+            --entrypoint sh pnc-native-qualification:test -c '
+              export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}/workspace/tests/gpx_recipe"
+              python /workspace/tests/gpx_recipe/pnc_output_preflight.py /qualification/output \
+                "$PNC_EXPECTED_UID" "$PNC_EXPECTED_GID" &&
+              python /workspace/tests/gpx_recipe/pnc_timing_controller.py --preflight \
+                /workspace/tests/gpx_recipe/controls/pnc-timing-plan.json /qualification/output/timing-preflight &&
+              python -m pytest -q -o cache_dir=/tmp/pytest-cache --basetemp=/tmp/pnc-timing-unit \
+                --junitxml=/qualification/output/TIMING-UNIT.xml \
+                /workspace/tests/gpx_recipe/test_pnc_timing_driver.py \
+                /workspace/tests/gpx_recipe/test_pnc_timing_controller.py \
+                /workspace/tests/gpx_recipe/test_pnc_native_ci.py \
+                /workspace/tests/gpx_recipe/test_pnc_raw_qualification.py &&
+              python -c "import xml.etree.ElementTree as E; c=E.parse(\"/qualification/output/TIMING-UNIT.xml\").findall(\".//testcase\"); assert len(c)==73 and len({(x.get(\"classname\"),x.get(\"name\")) for x in c})==73 and all(all(x.find(t) is None for t in (\"failure\",\"error\",\"skipped\")) for x in c)" &&
+              python /workspace/tests/gpx_recipe/pnc_timing_controller.py --run \
+                /workspace/tests/gpx_recipe/controls/pnc-timing-plan.json /qualification/output/timing
+            '
       - name: Bound PNC evidence before retention
         id: pnc_bounded
         if: always()
@@ -91,7 +132,7 @@ jobs:
           assert all(not p.is_symlink() and (p.is_file() or p.is_dir()) for p in entries)
           files=[p for p in entries if p.is_file()]
           case=os.environ['PNC_TEST_CASE']
-          assert case in ('diagnostic','full','raw')
+          assert case in ('diagnostic','full','raw','timing')
           max_files,max_bytes=(64,8*1024**2) if case=='diagnostic' else (512,32*1024**2)
           assert len(files)<=max_files and sum(p.stat().st_size for p in files)<=max_bytes
           PY_LIMIT

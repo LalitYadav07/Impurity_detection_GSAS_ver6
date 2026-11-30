@@ -54,7 +54,7 @@ def test_registered_raw_selector_uses_complete_hash_bound_source_manifest():
     from pnc_raw_qualification_support import RAW_MAXIMA
     root=Path(__file__).resolve().parents[2]
     workflow=(root/'.github/workflows/pxc-native-control.yaml').read_text()
-    assert 'options: [diagnostic, full, raw]' in workflow
+    assert 'options: [diagnostic, full, raw, timing]' in workflow
     assert 'raw) test_file=pnc_raw_window_qualification.py; body_seconds=180;' in workflow
     assert 'if [ "$PNC_TEST_CASE" = raw ]; then manifest=/qualification/tests/controls/pnc-raw-source-manifest.json; fi' in workflow
     assert '210s docker' in workflow and '--memory=8g' in workflow and '--cpus=1' in workflow

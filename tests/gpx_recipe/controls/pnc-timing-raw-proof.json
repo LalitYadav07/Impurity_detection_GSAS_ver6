@@ -1,0 +1,604 @@
+{
+  "schema": "radar-public-raw-PNC-readback/v1",
+  "utc": "2026-11-30T11:45:36.389047+00:00",
+  "run_id": 46411776709,
+  "source": "de43d9cba4d3c9ee814e9773ba25af44e8d52962",
+  "archive_sha256": "fa9a6e802c6212ad1b2f250f18b55fe2b4095f744489f10e316b91d044afa633",
+  "artifact_id": 15375710724,
+  "file_count": 87,
+  "all_declared_file_hashes_verified": true,
+  "test_count": 1,
+  "skips": 0,
+  "parity": [
+    {
+      "name": "full_native_parity",
+      "shape": [
+        7,
+        701
+      ],
+      "dtype": "<f8",
+      "bitwise_equal": true
+    },
+    {
+      "name": "background_parity",
+      "shape": [
+        701
+      ],
+      "dtype": "<f8",
+      "bitwise_equal": true
+    },
+    {
+      "name": "changed_profile",
+      "shape": [
+        701
+      ],
+      "dtype": "<f8",
+      "bitwise_equal": true
+    },
+    {
+      "name": "masked_native_parity",
+      "shape": [
+        2,
+        701
+      ],
+      "dtype": "<f8",
+      "bitwise_equal": true
+    },
+    {
+      "name": "rejected_anchor_parity",
+      "shape": [
+        2,
+        701
+      ],
+      "dtype": "<f8",
+      "bitwise_equal": true
+    }
+  ],
+  "SF_pairs": [
+    {
+      "hit": "sf_005.npz",
+      "reference": "sf_013.npz",
+      "parameters_G_hkl_d_F2_bitwise_equal": true
+    },
+    {
+      "hit": "sf_007.npz",
+      "reference": "sf_015.npz",
+      "parameters_G_hkl_d_F2_bitwise_equal": true
+    },
+    {
+      "hit": "sf_009.npz",
+      "reference": "sf_017.npz",
+      "parameters_G_hkl_d_F2_bitwise_equal": true
+    }
+  ],
+  "counts": {
+    "batch_kernel_rows": 0,
+    "batch_kernel_rows_entered": 0,
+    "completed_fortran_peak_calls": 2234,
+    "entered": {
+      "batch": 0,
+      "profile": 29,
+      "raw_sum": 7,
+      "scalar_peak": 2234,
+      "structure_factor": 32
+    },
+    "maxima": {
+      "batch": 0,
+      "batch_kernel_rows": 0,
+      "profile": 64,
+      "raw_sum": 16,
+      "raw_sum_points": 2000000,
+      "raw_sum_rows": 2048,
+      "scalar_peak": 8192,
+      "structure_factor": 96
+    },
+    "raw_sum_points_completed": 38262,
+    "raw_sum_points_entered": 38262,
+    "raw_sum_rows_completed": 623,
+    "raw_sum_rows_entered": 623,
+    "returned": {
+      "batch": 0,
+      "profile": 29,
+      "raw_sum": 7,
+      "scalar_peak": 2234,
+      "structure_factor": 32
+    },
+    "scalar_short_noops": 0,
+    "scalar_wrapper_returns": {
+      "completed_long_window": 2234,
+      "literal_short_noop": 0,
+      "unknown_or_failed": 0
+    },
+    "stages": [
+      {
+        "after": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 146,
+          "entered": {
+            "batch": 0,
+            "profile": 2,
+            "raw_sum": 0,
+            "scalar_peak": 146,
+            "structure_factor": 2
+          },
+          "raw_sum_points_completed": 0,
+          "raw_sum_points_entered": 0,
+          "raw_sum_rows_completed": 0,
+          "raw_sum_rows_entered": 0,
+          "returned": {
+            "batch": 0,
+            "profile": 2,
+            "raw_sum": 0,
+            "scalar_peak": 146,
+            "structure_factor": 2
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "before": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 0,
+          "entered": {
+            "batch": 0,
+            "profile": 0,
+            "raw_sum": 0,
+            "scalar_peak": 0,
+            "structure_factor": 0
+          },
+          "raw_sum_points_completed": 0,
+          "raw_sum_points_entered": 0,
+          "raw_sum_rows_completed": 0,
+          "raw_sum_rows_entered": 0,
+          "returned": {
+            "batch": 0,
+            "profile": 0,
+            "raw_sum": 0,
+            "scalar_peak": 0,
+            "structure_factor": 0
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "name": "public_fixture_and_native_preparation",
+        "seconds": 2.5883531079999926
+      },
+      {
+        "after": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 680,
+          "entered": {
+            "batch": 0,
+            "profile": 8,
+            "raw_sum": 6,
+            "scalar_peak": 680,
+            "structure_factor": 11
+          },
+          "raw_sum_points_completed": 32796,
+          "raw_sum_points_entered": 32796,
+          "raw_sum_rows_completed": 534,
+          "raw_sum_rows_entered": 534,
+          "returned": {
+            "batch": 0,
+            "profile": 8,
+            "raw_sum": 6,
+            "scalar_peak": 680,
+            "structure_factor": 11
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "before": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 146,
+          "entered": {
+            "batch": 0,
+            "profile": 2,
+            "raw_sum": 0,
+            "scalar_peak": 146,
+            "structure_factor": 2
+          },
+          "raw_sum_points_completed": 0,
+          "raw_sum_points_entered": 0,
+          "raw_sum_rows_completed": 0,
+          "raw_sum_rows_entered": 0,
+          "returned": {
+            "batch": 0,
+            "profile": 2,
+            "raw_sum": 0,
+            "scalar_peak": 146,
+            "structure_factor": 2
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "name": "renderer_fixed_and_mixed_cells",
+        "seconds": 0.2715785780000033
+      },
+      {
+        "after": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 1303,
+          "entered": {
+            "batch": 0,
+            "profile": 15,
+            "raw_sum": 6,
+            "scalar_peak": 1303,
+            "structure_factor": 18
+          },
+          "raw_sum_points_completed": 32796,
+          "raw_sum_points_entered": 32796,
+          "raw_sum_rows_completed": 534,
+          "raw_sum_rows_entered": 534,
+          "returned": {
+            "batch": 0,
+            "profile": 15,
+            "raw_sum": 6,
+            "scalar_peak": 1303,
+            "structure_factor": 18
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "before": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 680,
+          "entered": {
+            "batch": 0,
+            "profile": 8,
+            "raw_sum": 6,
+            "scalar_peak": 680,
+            "structure_factor": 11
+          },
+          "raw_sum_points_completed": 32796,
+          "raw_sum_points_entered": 32796,
+          "raw_sum_rows_completed": 534,
+          "raw_sum_rows_entered": 534,
+          "returned": {
+            "batch": 0,
+            "profile": 8,
+            "raw_sum": 6,
+            "scalar_peak": 680,
+            "structure_factor": 11
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "name": "independent_full_native_reference",
+        "seconds": 0.13120814399999858
+      },
+      {
+        "after": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 1481,
+          "entered": {
+            "batch": 0,
+            "profile": 17,
+            "raw_sum": 6,
+            "scalar_peak": 1481,
+            "structure_factor": 20
+          },
+          "raw_sum_points_completed": 32796,
+          "raw_sum_points_entered": 32796,
+          "raw_sum_rows_completed": 534,
+          "raw_sum_rows_entered": 534,
+          "returned": {
+            "batch": 0,
+            "profile": 17,
+            "raw_sum": 6,
+            "scalar_peak": 1481,
+            "structure_factor": 20
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "before": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 1303,
+          "entered": {
+            "batch": 0,
+            "profile": 15,
+            "raw_sum": 6,
+            "scalar_peak": 1303,
+            "structure_factor": 18
+          },
+          "raw_sum_points_completed": 32796,
+          "raw_sum_points_entered": 32796,
+          "raw_sum_rows_completed": 534,
+          "raw_sum_rows_entered": 534,
+          "returned": {
+            "batch": 0,
+            "profile": 15,
+            "raw_sum": 6,
+            "scalar_peak": 1303,
+            "structure_factor": 18
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "name": "profile_mutation_fallback",
+        "seconds": 0.03990925899999809
+      },
+      {
+        "after": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 1522,
+          "entered": {
+            "batch": 0,
+            "profile": 19,
+            "raw_sum": 6,
+            "scalar_peak": 1522,
+            "structure_factor": 22
+          },
+          "raw_sum_points_completed": 32796,
+          "raw_sum_points_entered": 32796,
+          "raw_sum_rows_completed": 534,
+          "raw_sum_rows_entered": 534,
+          "returned": {
+            "batch": 0,
+            "profile": 19,
+            "raw_sum": 6,
+            "scalar_peak": 1522,
+            "structure_factor": 22
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "before": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 1481,
+          "entered": {
+            "batch": 0,
+            "profile": 17,
+            "raw_sum": 6,
+            "scalar_peak": 1481,
+            "structure_factor": 20
+          },
+          "raw_sum_points_completed": 32796,
+          "raw_sum_points_entered": 32796,
+          "raw_sum_rows_completed": 534,
+          "raw_sum_rows_entered": 534,
+          "returned": {
+            "batch": 0,
+            "profile": 17,
+            "raw_sum": 6,
+            "scalar_peak": 1481,
+            "structure_factor": 20
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "name": "masked_fixture_preparation",
+        "seconds": 1.1164228290000011
+      },
+      {
+        "after": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 1878,
+          "entered": {
+            "batch": 0,
+            "profile": 23,
+            "raw_sum": 6,
+            "scalar_peak": 1878,
+            "structure_factor": 26
+          },
+          "raw_sum_points_completed": 32796,
+          "raw_sum_points_entered": 32796,
+          "raw_sum_rows_completed": 534,
+          "raw_sum_rows_entered": 534,
+          "returned": {
+            "batch": 0,
+            "profile": 23,
+            "raw_sum": 6,
+            "scalar_peak": 1878,
+            "structure_factor": 26
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "before": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 1522,
+          "entered": {
+            "batch": 0,
+            "profile": 19,
+            "raw_sum": 6,
+            "scalar_peak": 1522,
+            "structure_factor": 22
+          },
+          "raw_sum_points_completed": 32796,
+          "raw_sum_points_entered": 32796,
+          "raw_sum_rows_completed": 534,
+          "raw_sum_rows_entered": 534,
+          "returned": {
+            "batch": 0,
+            "profile": 19,
+            "raw_sum": 6,
+            "scalar_peak": 1522,
+            "structure_factor": 22
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "name": "masked_renderer_and_reference",
+        "seconds": 0.14950251800000558
+      },
+      {
+        "after": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 1878,
+          "entered": {
+            "batch": 0,
+            "profile": 25,
+            "raw_sum": 6,
+            "scalar_peak": 1878,
+            "structure_factor": 28
+          },
+          "raw_sum_points_completed": 32796,
+          "raw_sum_points_entered": 32796,
+          "raw_sum_rows_completed": 534,
+          "raw_sum_rows_entered": 534,
+          "returned": {
+            "batch": 0,
+            "profile": 25,
+            "raw_sum": 6,
+            "scalar_peak": 1878,
+            "structure_factor": 28
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "before": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 1878,
+          "entered": {
+            "batch": 0,
+            "profile": 23,
+            "raw_sum": 6,
+            "scalar_peak": 1878,
+            "structure_factor": 26
+          },
+          "raw_sum_points_completed": 32796,
+          "raw_sum_points_entered": 32796,
+          "raw_sum_rows_completed": 534,
+          "raw_sum_rows_entered": 534,
+          "returned": {
+            "batch": 0,
+            "profile": 23,
+            "raw_sum": 6,
+            "scalar_peak": 1878,
+            "structure_factor": 26
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "name": "bad_anchor_fixture_preparation",
+        "seconds": 1.0638503960000065
+      },
+      {
+        "after": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 2056,
+          "entered": {
+            "batch": 0,
+            "profile": 27,
+            "raw_sum": 7,
+            "scalar_peak": 2056,
+            "structure_factor": 30
+          },
+          "raw_sum_points_completed": 38262,
+          "raw_sum_points_entered": 38262,
+          "raw_sum_rows_completed": 623,
+          "raw_sum_rows_entered": 623,
+          "returned": {
+            "batch": 0,
+            "profile": 27,
+            "raw_sum": 7,
+            "scalar_peak": 2056,
+            "structure_factor": 30
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "before": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 1878,
+          "entered": {
+            "batch": 0,
+            "profile": 25,
+            "raw_sum": 6,
+            "scalar_peak": 1878,
+            "structure_factor": 28
+          },
+          "raw_sum_points_completed": 32796,
+          "raw_sum_points_entered": 32796,
+          "raw_sum_rows_completed": 534,
+          "raw_sum_rows_entered": 534,
+          "returned": {
+            "batch": 0,
+            "profile": 25,
+            "raw_sum": 6,
+            "scalar_peak": 1878,
+            "structure_factor": 28
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "name": "bad_anchor_native_then_fallback",
+        "seconds": 0.10811730199999658
+      },
+      {
+        "after": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 2234,
+          "entered": {
+            "batch": 0,
+            "profile": 29,
+            "raw_sum": 7,
+            "scalar_peak": 2234,
+            "structure_factor": 32
+          },
+          "raw_sum_points_completed": 38262,
+          "raw_sum_points_entered": 38262,
+          "raw_sum_rows_completed": 623,
+          "raw_sum_rows_entered": 623,
+          "returned": {
+            "batch": 0,
+            "profile": 29,
+            "raw_sum": 7,
+            "scalar_peak": 2234,
+            "structure_factor": 32
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "before": {
+          "batch_kernel_rows": 0,
+          "batch_kernel_rows_entered": 0,
+          "completed_fortran_peak_calls": 2056,
+          "entered": {
+            "batch": 0,
+            "profile": 27,
+            "raw_sum": 7,
+            "scalar_peak": 2056,
+            "structure_factor": 30
+          },
+          "raw_sum_points_completed": 38262,
+          "raw_sum_points_entered": 38262,
+          "raw_sum_rows_completed": 623,
+          "raw_sum_rows_entered": 623,
+          "returned": {
+            "batch": 0,
+            "profile": 27,
+            "raw_sum": 7,
+            "scalar_peak": 2056,
+            "structure_factor": 30
+          },
+          "scalar_short_noops": 0,
+          "unknown_or_failed_scalar_returns": 0
+        },
+        "name": "bad_anchor_independent_reference",
+        "seconds": 0.03889757100000679
+      }
+    ],
+    "unknown_or_failed_scalar_returns": 0
+  },
+  "runtime_sha256": "351a749258b3cb9921107b2ffc4c67ce33be73816876447050311bbf5bcb6b39",
+  "new_native_calls": 0
+}

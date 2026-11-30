@@ -1890,8 +1890,8 @@
       "sha256": "4464c08637f85bd2b2e5bd296591a669fa35b8cf6a6f935bdbe08eadd059e66a"
     },
     "tests/gpx_recipe/test_pnc_native_ci.py": {
-      "bytes": 6848,
-      "sha256": "f700abe34d7994f25e6f59fa6e810b57ecc6561b70eada673e371ee6fcdac74c"
+      "bytes": 6857,
+      "sha256": "c0eb208971cd07774ff01e65ad7c996420dc0bcb291806dd8ff33705a2e45d88"
     },
     "tests/gpx_recipe/test_pnc_output_preflight.py": {
       "bytes": 2255,
@@ -1902,8 +1902,8 @@
       "sha256": "491278f30bdaa0c655f1137fc0b3b705e98e89c53b8b31d0b9d27f41d04ff73f"
     },
     "tests/gpx_recipe/test_pnc_raw_qualification.py": {
-      "bytes": 3165,
-      "sha256": "0cef1eb14738aaee89aeebed0b84fa72ba32c178ff906283ee98533a1731e06c"
+      "bytes": 3173,
+      "sha256": "491b242012b9daa12090b03c012952e754adce86b2ba52e1080f9993c7df4942"
     },
     "tests/gpx_recipe/test_pnc_single_bin.py": {
       "bytes": 5392,
