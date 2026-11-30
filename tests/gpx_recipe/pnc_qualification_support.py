@@ -83,7 +83,7 @@ class Calls:
     imply success on a failed stage. Successful qualification additionally
     requires every stage and numerical gate to finish without exception.
     """
-    def __init__(self, root, targets, maxima=None):
+    def __init__(self, root, targets, maxima=None, return_observer=None):
         self.root = Path(root)
         self.maxima = dict(MAXIMA if maxima is None else maxima)
         self.targets = {fn.__code__: name for name, fn in targets.items()}
@@ -93,6 +93,10 @@ class Calls:
         self.batch_kernel_rows_entered = 0
         self.scalar_returns = dict(completed_long_window=0,literal_short_noop=0,unknown_or_failed=0)
         self.stages = []
+        if return_observer is not None and not callable(return_observer):
+            raise TypeError('Optional return observer must be callable')
+        self.return_observer = return_observer
+        self.stage_name = None
 
     def event(self, frame, event, value):
         name = self.targets[frame.f_code]
@@ -122,6 +126,8 @@ class Calls:
                 self.batch_kernel_rows += len(records.heights)
                 if self.batch_kernel_rows > self.maxima['batch_kernel_rows']:
                     raise RuntimeError('Returned batch kernel-row cap exceeded')
+            if self.return_observer is not None:
+                self.return_observer(name,frame,value)
 
     def snapshot(self):
         return dict(entered=dict(self.entered), returned=dict(self.returned),
@@ -132,6 +138,7 @@ class Calls:
     def stage(self, name):
         from gpx_recipe.preparation.profile_dispatch import FilteredProfile
         before = self.snapshot(); start = time.monotonic()
+        self.stage_name = name
         try:
             with FilteredProfile(self.event, tuple(self.targets)):
                 yield
@@ -140,6 +147,46 @@ class Calls:
                                     seconds=time.monotonic()-start))
             write_json(self.root/'COUNTS.json', dict(self.snapshot(), stages=self.stages,
                                                    maxima=self.maxima,scalar_wrapper_returns=self.scalar_returns))
+            self.stage_name = None
+
+
+class SFReturns:
+    """Copy bounded SF inputs/results at return, before driver d overwrites.
+
+    This observer does not replace any scientific function or call one. A
+    return event alone does not prove normal completion on a failed run.
+    """
+    def __init__(self, evidence, *, hit_code, driver_code, stage, maximum=96):
+        if type(maximum)is not int or not 1<=maximum<=96:
+            raise ValueError('At most96 SF snapshots are permitted')
+        self.evidence=evidence;self.hit_code=hit_code;self.driver_code=driver_code
+        self.stage=stage;self.maximum=maximum;self.records=[]
+
+    def __call__(self,name,frame,value):
+        if name!='structure_factor':return
+        if len(self.records)>=self.maximum:raise ValueError('SF snapshot count exceeds bound')
+        local=frame.f_locals;refs=local['refDict']['RefList'];g=local['G'];params=local['parmDict']
+        if (type(refs)is not np.ndarray or refs.ndim!=2 or refs.shape[1]<12
+                or refs.dtype!=np.dtype('float64') or type(g)is not np.ndarray
+                or g.shape!=(3,3) or g.dtype!=np.dtype('float64') or type(params)is not dict):
+            raise ValueError('SF snapshot layout differs')
+        keys=sorted(k for k,v in params.items() if type(k)is str and
+                    isinstance(v,(int,float,np.integer,np.floating)) and not isinstance(v,(bool,np.bool_)))
+        if len(keys)>4096 or sum(map(len,keys))>32768:raise ValueError('SF parameter metadata exceeds bound')
+        arrays=dict(reflections=refs,G=g,parameters=np.asarray([params[k] for k in keys],np.float64))
+        parent=frame.f_back;role='other'
+        if parent is not None and parent.f_code is self.hit_code:
+            role='cache_hit';entry=parent.f_locals['entry']
+            arrays['cached_post_profile_d']=entry['ref']['RefList'][:,4]
+            arrays['live_pre_profile_d']=parent.f_locals['live'][:,4]
+        elif parent is not None and parent.f_code is self.driver_code:role='native_driver'
+        if sum(a.nbytes for a in arrays.values())>2*1024**2:raise ValueError('SF snapshot exceeds2MiB')
+        output='sf_'+str(len(self.records)+1).zfill(3)
+        self.evidence.arrays(output,**{k:np.array(v,copy=True) for k,v in arrays.items()})
+        self.records.append(dict(file=output+'.npz',role=role,stage=self.stage(),
+            parameter_keys=keys,return_event_only=True,original_functions_unchanged=True))
+        write_json(self.evidence.root/'SF-RETURNS.json',dict(records=self.records,
+            maximum=self.maximum,native_calls_added=0))
 
 
 def points_for(source):

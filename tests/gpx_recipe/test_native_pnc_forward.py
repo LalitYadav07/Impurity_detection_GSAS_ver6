@@ -23,6 +23,7 @@ def source(monkeypatch):
     s=NS(radii=np.ones(2),mode_dimensions=1,cell_dimensions=1,chemistry=object(),full_calls=0)
     def prepare(values):
         n.point=np.array(values);n.parms['0::dAx:0']=values[0]
+        refs[:,4]=[1+values[1],2+values[1]]
         for i,value in enumerate([1+values[1],1,1,0,0,0]):n.parms[f'0::A{i}']=value
     n._prepare_values=prepare;n._check=lambda:None
     n.lattice=NS(A2Gmat=lambda a:(np.eye(3)*a[0],np.eye(3)),Pos2dsp=lambda inst,x:np.asarray(x))
@@ -271,3 +272,45 @@ def test_bad_post_capture_ownership_preserves_completed_curve_without_recompute(
 def test_invalid_initial_summary_rejects_before_any_native_call(source,name,value):
     s,_=source;s.fast.native.histo_phases[0][name]=value
     assert engine(source)is None and s.full_calls==0
+
+
+@pytest.mark.parametrize('post_style',['large','one_ulp'])
+def test_hit_sf_receives_live_pre_profile_d_not_cached_post_profile_d(source,post_style):
+    s,_=source;n=s.fast.native;original=s.native;seen=[]
+    def factors(ref,g,hfx,pfx,sg,controls,parms):
+        d=ref['RefList'][:,4].copy();seen.append(d)
+        x=parms['0::dAx:0'];ref['RefList'][:,9]=[d[0]+x,d[1]-x]
+    n.math.StructureFactor2=factors
+    def native(point):
+        result=original(point)
+        # The original peak-position routine overwrites d after SF; make
+        # this distinction large so the regression is not a tolerance test.
+        column=n.histo_phases[0]['bank']['Reflection Lists']['phase']['RefList'][:,4]
+        column[:]=column+10. if post_style=='large' else np.nextafter(column,np.inf)
+        return result
+    s.native=native;e=engine(source);e.evaluate([0.,0.])
+    entry=next(iter(e.cache.values()));before=entry['ref']['RefList'].copy()
+    assert not np.array_equal(before[:,4],[1.,2.])
+    actual=e.evaluate([.2,0.]);np.testing.assert_array_equal(seen[-1],[1.,2.])
+    np.testing.assert_array_equal(entry['ref']['RefList'],before)
+    np.testing.assert_array_equal(n.histo_phases[0]['bank']['Reflection Lists']['phase']['RefList'][:,4],[1.,2.])
+    expected=native([.2,0.]);np.testing.assert_array_equal(actual,expected)
+    assert e.hits==1
+
+
+@pytest.mark.parametrize('change',['hkl','shape','nan_d','zero_d'])
+def test_live_reflection_mismatch_rejects_hit_before_sf(source,change):
+    s,_=source;e=engine(source);e.evaluate([0.,0.]);n=s.fast.native;original=n._prepare_values
+    def prepare(values):
+        original(values)
+        refs=n.histo_phases[0]['bank']['Reflection Lists']['phase']['RefList']
+        if change=='hkl':refs[0,0]+=1
+        elif change=='shape':n.histo_phases[0]['bank']['Reflection Lists']['phase']['RefList']=refs[:1]
+        elif change=='nan_d':refs[0,4]=np.nan
+        else:refs[0,4]=0.
+    n._prepare_values=prepare
+    # A sentinel fallback avoids asking the mock native producer to handle
+    # the deliberately corrupted table; it proves no direct-SF hit occurred.
+    s.native=lambda point:np.full(5,17.)
+    result=e.evaluate([.2,0.]);np.testing.assert_array_equal(result,np.full(5,17.))
+    assert e.disabled and e.factor_calls==0 and e.hits==0

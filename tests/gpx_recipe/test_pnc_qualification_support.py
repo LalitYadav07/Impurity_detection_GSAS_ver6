@@ -135,3 +135,19 @@ def test_scalar_wrapper_returns_split_noop_completed_and_failed(tmp_path):
     with pytest.raises(ValueError):
         with calls.stage('failed'):peak(np.ones(3),'fail')
     assert calls.scalar_returns==dict(completed_long_window=1,literal_short_noop=1,unknown_or_failed=1)
+
+
+def test_sf_snapshot_copies_hit_boundaries_and_enforces_count_bound(tmp_path):
+    def hit():pass
+    def driver():pass
+    evidence=q.Evidence(tmp_path/'e');refs=np.zeros((2,12));refs[:,4]=[1.,2.];refs[:,9]=[3.,4.]
+    parent=NS(f_code=hit.__code__,f_locals={'entry':{'ref':{'RefList':refs.copy()+10}},'live':refs})
+    frame=NS(f_back=parent,f_locals={'refDict':{'RefList':refs},'G':np.eye(3),'parmDict':{'0::A0':1.,'0::dAx:0':.01,'label':'ignored'}})
+    observer=q.SFReturns(evidence,hit_code=hit.__code__,driver_code=driver.__code__,stage=lambda:'unit',maximum=1)
+    observer('structure_factor',frame,None);refs[:]=99.
+    with np.load(evidence.root/'sf_001.npz',allow_pickle=False)as data:
+        np.testing.assert_array_equal(data['reflections'][:,9],[3.,4.])
+        np.testing.assert_array_equal(data['live_pre_profile_d'],[1.,2.])
+        np.testing.assert_array_equal(data['cached_post_profile_d'],[11.,12.])
+    assert observer.records[0]['parameter_keys']==['0::A0','0::dAx:0']
+    with pytest.raises(ValueError,match='count'):observer('structure_factor',frame,None)

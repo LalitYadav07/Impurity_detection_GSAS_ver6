@@ -11,7 +11,7 @@ import os
 
 import numpy as np
 
-from pnc_qualification_support import Calls, Evidence, assert_rendered, points_for, save_rendered, write_json
+from pnc_qualification_support import Calls, Evidence, SFReturns, assert_rendered, points_for, save_rendered, write_json
 
 STACK = '351a749258b3cb9921107b2ffc4c67ce33be73816876447050311bbf5bcb6b39'
 PARENT = '''data_public_pnc_ersi
@@ -93,6 +93,8 @@ def run(output, monkeypatch):
     calls = Calls(output, dict(profile=math.getPowderProfile,
         structure_factor=math.StructureFactor2, scalar_peak=math.G2pwd.getFCJVoigt3,
         batch=CW.NativeCWPeakBatch.render))
+    calls.return_observer=SFReturns(evidence,hit_code=pnc.NativePNCForward.evaluate.__code__,
+        driver_code=math.getPowderProfile.__code__,stage=lambda:calls.stage_name)
     def record(name, value):
         result['cases'][name] = value
         write_json(Path(output)/'RESULT.json', result)

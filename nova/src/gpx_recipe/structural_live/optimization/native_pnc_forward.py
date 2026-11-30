@@ -277,6 +277,18 @@ class NativePNCForward:
                 except ValueError as error:
                     raise PNCUnavailable(str(error)) from error
                 ref = copy.deepcopy(entry['ref'])
+                # The native full path evaluates SF before GetReflPos writes
+                # RefList[:,4] again. Reuse the freshly synchronized d values
+                # from _prepare_values, not the post-profile cached column.
+                live=hist['Reflection Lists'][phase_name]['RefList']
+                saved=ref['RefList']
+                if (type(live)is not np.ndarray or type(saved)is not np.ndarray
+                        or live.dtype!=np.dtype('float64') or saved.dtype!=np.dtype('float64')
+                        or live.ndim!=2 or saved.ndim!=2 or live.shape!=saved.shape
+                        or live.shape[1]<12 or not np.array_equal(live[:,:3],saved[:,:3])
+                        or not np.isfinite(live[:,4]).all() or np.any(live[:,4]<=0)):
+                    raise PNCUnavailable('Live pre-SF reflection identities or spacings changed')
+                saved[:,4]=live[:,4]
                 self.function(ref, entry['g'], hfx, pfx, entry['sg'], n.controls, n.parms.copy())
                 self.factor_calls += 1
                 result = self._batch_curve(entry, np.array(ref['RefList'][:,9], np.float64, copy=True))
