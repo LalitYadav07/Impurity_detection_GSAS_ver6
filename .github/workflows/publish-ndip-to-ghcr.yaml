@@ -86,11 +86,11 @@ jobs:
 
       - name: Verify installed fixed-cell preparation helpers
         run: |
-          mkdir -p .ci-ndip-helper-receipts
+          mkdir -p ci-ndip-helper-receipts
           docker run --rm --cpus=4 --memory=8g --entrypoint sh \
             -v "$PWD/tests:/validation/tests:ro" \
             -v "$PWD/benchmarks:/benchmark-support/benchmarks:ro" \
-            -v "$PWD/.ci-ndip-helper-receipts:/receipts" \
+            -v "$PWD/ci-ndip-helper-receipts:/receipts" \
             -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
             -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
             "${IMAGE_NAME}:ndip-${GITHUB_SHA}" -c '
@@ -118,8 +118,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ndip-installed-helpers-${{ github.sha }}
-          path: .ci-ndip-helper-receipts/
-          if-no-files-found: ignore
+          path: ci-ndip-helper-receipts/
+          if-no-files-found: error
 
       - name: Verify immutable built-in catalog package and runtime layout
         run: |
@@ -153,10 +153,10 @@ jobs:
       - name: Inspect native CW capability with bounded parity check
         timeout-minutes: 2
         run: |
-          mkdir -p .ci-cw-receipts
+          mkdir -p ci-cw-receipts
           docker run --rm --network none --cpus=1 --memory=2g --entrypoint python \
             -v "$PWD/tests/gpx_recipe/native_cw_capability_probe.py:/validation/native_cw_capability_probe.py:ro" \
-            -v "$PWD/.ci-cw-receipts:/receipts" \
+            -v "$PWD/ci-cw-receipts:/receipts" \
             -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
             "${IMAGE_NAME}:ndip-${GITHUB_SHA}" /validation/native_cw_capability_probe.py --output /receipts/check
 
@@ -165,8 +165,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ndip-native-cw-${{ github.sha }}
-          path: .ci-cw-receipts/
-          if-no-files-found: ignore
+          path: ci-cw-receipts/
+          if-no-files-found: error
 
       - name: Verify production image excludes development fixtures
         run: |

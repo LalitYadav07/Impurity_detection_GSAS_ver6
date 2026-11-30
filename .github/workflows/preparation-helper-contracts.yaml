@@ -14,6 +14,10 @@ on:
       - tests/test_preparation_forced_symmetry_certificate.py
       - tests/gpx_recipe/test_profile_dispatch.py
       - benchmarks/structural_campaign/benchmark_native_case_replay.py
+      - tests/test_ci_visible_receipts.py
+      - .github/workflows/publish-nova-to-ghcr.yaml
+      - .github/workflows/publish-models-to-ghcr.yaml
+      - .github/workflows/publish-ndip-to-ghcr.yaml
       - .github/workflows/preparation-helper-contracts.yaml
   pull_request:
     paths:
@@ -27,6 +31,10 @@ on:
       - tests/test_preparation_forced_symmetry_certificate.py
       - tests/gpx_recipe/test_profile_dispatch.py
       - benchmarks/structural_campaign/benchmark_native_case_replay.py
+      - tests/test_ci_visible_receipts.py
+      - .github/workflows/publish-nova-to-ghcr.yaml
+      - .github/workflows/publish-models-to-ghcr.yaml
+      - .github/workflows/publish-ndip-to-ghcr.yaml
       - .github/workflows/preparation-helper-contracts.yaml
   workflow_dispatch: {}
 
@@ -57,6 +65,7 @@ jobs:
         run: |
           cd /tmp
           python -m pytest -q -o cache_dir=/tmp/pytest-cache \
+            "$GITHUB_WORKSPACE/tests/test_ci_visible_receipts.py" \
             "$GITHUB_WORKSPACE/tests/test_preparation_native_case_replay.py" \
             "$GITHUB_WORKSPACE/tests/test_preparation_native_window_store.py" \
             "$GITHUB_WORKSPACE/tests/test_preparation_p1_batched_structure_factors.py" \
