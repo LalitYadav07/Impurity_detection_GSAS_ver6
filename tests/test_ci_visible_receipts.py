@@ -85,5 +85,41 @@ def test_native_handoff_regression_runs_before_the_native_step():
     early = step(text, 'Verify installed fixed-cell preparation helpers')
     assert '/validation/tests/test_ci_visible_receipts.py' in early
     assert '"$PWD/.github/workflows:/validation/.github/workflows:ro"' in early
+    assert '"$PWD/Dockerfile.symmetry:/validation/Dockerfile.symmetry:ro"' in early
     assert text.index('Verify installed fixed-cell preparation helpers') < text.index(
         'Verify four-CPU Live handoff with the native worker runtime')
+
+
+@pytest.mark.parametrize('omit_worker_dockerfile', [False, True])
+def test_early_static_readonly_mounts_cover_test_dependencies(
+        tmp_path, monkeypatch, omit_worker_dockerfile):
+    source = ROOT
+    text = (source / '.github/workflows/publish-nova-to-ghcr.yaml').read_text()
+    early = step(text, 'Verify installed fixed-cell preparation helpers')
+    mounts = re.findall(r'-v "\$PWD(/[^":]*):(/validation[^":]*):ro"', early)
+    if omit_worker_dockerfile:
+        mounts = [(host, target) for host, target in mounts if target != '/validation/Dockerfile.symmetry']
+    required = {'.github/workflows/' + workflow for workflow, _, _ in CASES}
+    required.add('Dockerfile.symmetry')
+    exposed = tmp_path / 'validation'
+    for name in required:
+        target = PurePosixPath('/validation') / name
+        for host, mounted in mounts:
+            mount = PurePosixPath(mounted)
+            if target == mount or mount in target.parents:
+                original = source / host.lstrip('/') / target.relative_to(mount)
+                destination = exposed / name
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(original.read_bytes())
+                break
+    monkeypatch.setitem(globals(), 'ROOT', exposed)
+    if omit_worker_dockerfile:
+        with pytest.raises(FileNotFoundError) as error:
+            test_native_handoff_preserves_allocation_and_native_acceptance_guards()
+        assert Path(error.value.filename).name == 'Dockerfile.symmetry'
+    else:
+        for workflow, producer, uploader in CASES:
+            test_required_receipt_directory_is_visible_and_matches_producer(workflow, producer, uploader)
+        test_native_handoff_builds_its_worker_from_this_checkout()
+        test_native_handoff_preserves_allocation_and_native_acceptance_guards()
+        test_native_handoff_regression_runs_before_the_native_step()
