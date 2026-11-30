@@ -1,5 +1,6 @@
 from copy import deepcopy
 from dataclasses import replace
+from fractions import Fraction
 import json
 import numpy as np
 import pytest
@@ -72,6 +73,63 @@ def test_parent_fields_require_literal_qualified_model_view():
     assert fields['fields']==dict(species=['Si'],occupancy=['1'],uiso=['1/100'])and proof['coordinates_recomputed']is False
     frame['sites']=[];bb,br=encoded(frame,'bad.json')
     with pytest.raises(ValueError):R.parent_fields(model_bytes=item.model_bytes,model_reference=item.model_reference,frame_bytes=bb,frame_reference=br,source_metric=metric)
+
+
+def serialized_parent(value=0.01,occupancy='1'):
+    """Twelve literal site records, with threefold-related field copies."""
+    from test_coarse_candidate_action_contract import fixture
+    args,w,_=synthetic();frame=json.loads(args['parent_frame_bytes']);points=[];sites=[]
+    for i,species in enumerate(('Na','Ni','O','O')):
+        seed=(Fraction(i+1,11),Fraction(0),Fraction(i+1,13))
+        for rotation,translation in zip(frame['rotations'],frame['translations']):
+            point=C.mod(tuple(a+b for a,b in zip(C.mv(C.mat(rotation),seed),C.vec(translation))))
+            points.append([str(x)for x in point])
+            sites.append(dict(site=dict(species=species,occupancy=occupancy,uiso=value)))
+    assert len(points)==12
+    _,_,kw=data();model=json.loads(next(iter(kw['models'].values())).model_bytes)
+    model.update(positions=points,sites=sites,lattice_rows_angstrom=frame['lattice'],source_parent_sha256=frame['source_sha256'])
+    model.pop('model_sha256');model['model_sha256']=C.digest(model)
+    raw,mref=encoded(model,'models/reference.json');frame.update(positions=points,sites=sites,original_model=mref)
+    doc,fb,fr=fixture([dict(number=1,basis_rows=I,origin=[0,0,0],operations=[op()])],frame)
+    cb,cr=encoded(doc,'catalogue.json');sr=w.to_dict()['references']['source']
+    mapping=dict(schema=H.MAP_SCHEMA,source=sr,frame=fr,basis_columns=[['1','0','0'],['0','1','0'],['0','0','1']],origin=['0']*3,lattice_producer=dict(name=H.PRODUCER,function_sha256=H.PRODUCER_SHA256))
+    mb,mr=encoded(mapping,'map.json');metric=H.create(w._source,sr,fb,fr,mb,mr)
+    source=dict(parent_frame=fr,kind='PXC',scattering='nuclear_xray');sb,sref=encoded(source,'probe-source.json')
+    probe=dict(schema=F.PROBE_SCHEMA,parent_frame=fr,source_context=sref,histogram_type='PXC',type_path=['kind'],parent_path=['parent_frame'],scattering_convention='nuclear_xray',scattering_path=['scattering'])
+    qb,qr=encoded(probe,'probe.json')
+    bound=dict(model_bytes=raw,model_reference=mref,frame_bytes=fb,frame_reference=fr,source_metric=metric)
+    consumer=dict(catalogue_bytes=cb,catalogue_reference=cr,parent_frame_bytes=fb,parent_frame_reference=fr,probe_bytes=qb,probe_reference=qr,probe_source_bytes=sb,probe_source_reference=sref,source_metric=metric)
+    return bound,consumer
+
+
+def test_serialized_float_parent_fields_reach_public_numeric_consumer():
+    bound,args=serialized_parent(occupancy=0.1);raw=bound['model_bytes'];frame=bound['frame_bytes']
+    fields,proof=R.parent_fields(**bound);token=str(Fraction.from_float(0.01))
+    assert fields['fields']['uiso']==[token]*12
+    assert fields['fields']['occupancy']==[str(Fraction.from_float(0.1))]*12
+    assert proof['floating_scalars']==24 and proof['physical_exactness_claim']is False
+    assert proof['model']==bound['model_reference']and proof['model_identity']==json.loads(raw)['model_sha256']
+    fb,fr=encoded(fields,'fields.json');result=F.compile_features(**args,parent_fields_bytes=fb,parent_fields_reference=fr)
+    result.check();assert result.parent_features.shape==(1411,)and len(result.actions)==1
+    assert bound['model_bytes']==raw and bound['frame_bytes']==frame
+    assert all(s['site']['uiso']==0.01 for s in json.loads(raw)['sites'])
+
+
+@pytest.mark.parametrize('value',[1,'1','1/100'])
+def test_exact_field_tokens_remain_unchanged(value):
+    bound,_=serialized_parent(value);fields,proof=R.parent_fields(**bound)
+    assert fields['fields']['uiso']==[value]*12 and proof['floating_scalars']==0
+
+
+@pytest.mark.parametrize('value',[True,False,'0.01','1e-2',None])
+def test_invalid_field_values_rejected_through_bound_projection(value):
+    bound,_=serialized_parent(value)
+    with pytest.raises(ValueError):R.parent_fields(**bound)
+
+
+@pytest.mark.parametrize('value',[float('nan'),float('inf'),-float('inf')])
+def test_nonfinite_stored_scalars_rejected(value):
+    with pytest.raises(ValueError,match='Finite'):R._field_scalar(value)
 
 
 def test_probe_uses_literal_pxc_nuclear_published_source():

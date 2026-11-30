@@ -7,7 +7,8 @@ training folds or observed truth. Fine coordinates remain explicitly unadmitted.
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from collections.abc import Mapping
-import hashlib,json
+from fractions import Fraction
+import hashlib,json,math
 from . import parent_candidate_contract as C
 from .source_hex_metric import SourceHexMetric
 
@@ -126,6 +127,16 @@ def materialize(*,index_bytes,index_reference,parent_frame_bytes,parent_frame_re
             unresolved_indices=sum(r['coarse_group']is None for r in candidates),sg_classification='declared_source_only'))
     return doc,iref,frame,pref
 
+def _field_scalar(value):
+    """Represent stored binary floats exactly, without asserting physical exactness."""
+    from .invariant_displacement_contract import _ratio
+    if type(value)is float:
+        if not math.isfinite(value):raise ValueError('Finite stored scalar required')
+        value=str(Fraction.from_float(value))
+    _ratio(value)
+    return value
+
+
 def parent_fields(*,model_bytes,model_reference,frame_bytes,frame_reference,source_metric):
     from . import coarse_action_features as F
     model,mref=_read(model_bytes,model_reference,4*1024**2);_model(model)
@@ -137,10 +148,14 @@ def parent_fields(*,model_bytes,model_reference,frame_bytes,frame_reference,sour
         raise ValueError('Literal parent field projection differs')
     fields={k:[]for k in('species','occupancy','uiso')}
     for site in model['sites']:
-        for k in fields:fields[k].append(site['site'][k])
+        fields['species'].append(site['site']['species'])
+        for k in ('occupancy','uiso'):fields[k].append(_field_scalar(site['site'][k]))
     record=dict(schema=F.PARENT_SCHEMA,parent_frame=pref,source_parent_sha256=frame['source_sha256'],fields=fields,
         units=dict(positions='parent_fractional',lattice='angstrom',occupancy='fraction',uiso='angstrom_squared'))
-    return record,dict(model=mref,model_identity=model['model_sha256'],frame=pref,site_order='literal retained model order',coordinates_recomputed=False)
+    return record,dict(model=mref,model_identity=model['model_sha256'],frame=pref,site_order='literal retained model order',coordinates_recomputed=False,
+        scalar_representation='finite stored binary floats to exact fraction strings; int/fraction tokens unchanged',
+        floating_scalars=sum(type(s['site'][k])is float for s in model['sites']for k in('occupancy','uiso')),
+        physical_exactness_claim=False)
 
 def xray_probe(*,result_bytes,result_reference,phase_bytes,phase_reference,frame_bytes,frame_reference,scan):
     from . import coarse_action_features as F
