@@ -77,7 +77,7 @@ def network(contract, *, head_kind='concat'):
             if state != self.get_extra_state():
                 raise ValueError('Checkpoint feature/probe/input semantics differ')
 
-        def _score_context(self, observed, catalogue, chunk_size):
+        def _score_context(self, observed, catalogue, chunk_size, *, static_inputs=None):
             """Private all-at-once comparison seam; public forward fixes chunk32."""
             if self.head_kind != head_kind:
                 raise ValueError('Model head kind changed')
@@ -85,22 +85,36 @@ def network(contract, *, head_kind='concat'):
                 raise ValueError('Bounded integer candidate chunk required')
             if not catalogue.actions:
                 return observed.new_empty((len(observed), 0))
+            if static_inputs is not None:
+                from .coarse_tensor_inputs import PreparedStatic
+                if type(static_inputs) is not PreparedStatic:
+                    raise ValueError('Explicit prepared static tensor inputs required')
+                static_inputs.check(catalogue, observed, chunk_size)
             tensor = lambda a: torch.tensor(np.array(a, copy=True), dtype=observed.dtype, device=observed.device)
-            parent = self.parent_encoder(tensor(catalogue.parent_features)[None, :])
+            parent_raw = tensor(catalogue.parent_features) if static_inputs is None else static_inputs.parent
+            parent = self.parent_encoder(parent_raw[None, :])
             # One observation projection per context, never per candidate chunk.
             projected = self.observation_projection(observed) if head_kind == 'bilinear' else None
             chunks = []
             for start in range(0, len(catalogue.actions), chunk_size):
                 actions = catalogue.actions[start:start + chunk_size]
-                static = self.action_encoder(tensor(np.stack([a.values for a in actions])))
-                lengths = [len(a.operations) for a in actions]
-                padded = np.zeros((len(actions), max(lengths), F.OPERATION_WIDTH), dtype=np.float64)
-                support = np.zeros((len(actions), max(lengths)), dtype=np.bool_)
-                for row, action in enumerate(actions):
-                    padded[row, :lengths[row]] = action.operations
-                    support[row, :lengths[row]] = True
-                valid_ops = torch.tensor(support, dtype=torch.bool, device=observed.device)
-                encoded_ops = self.operation_encoder(tensor(padded))
+                if static_inputs is None:
+                    static = self.action_encoder(tensor(np.stack([a.values for a in actions])))
+                    lengths = [len(a.operations) for a in actions]
+                    padded = np.zeros((len(actions), max(lengths), F.OPERATION_WIDTH), dtype=np.float64)
+                    support = np.zeros((len(actions), max(lengths)), dtype=np.bool_)
+                    for row, action in enumerate(actions):
+                        padded[row, :lengths[row]] = action.operations
+                        support[row, :lengths[row]] = True
+                    valid_ops = torch.tensor(support, dtype=torch.bool, device=observed.device)
+                    operation_raw = tensor(padded)
+                else:
+                    block = static_inputs.chunks[start // chunk_size]
+                    if (block.start, block.stop) != (start, start + len(actions)):
+                        raise ValueError('Static chunk layout changed')
+                    operation_raw, valid_ops = block.operations, block.support
+                    static = self.action_encoder(block.actions)
+                encoded_ops = self.operation_encoder(operation_raw)
                 # Mask after the final biased layer: padded zeros must not
                 # contribute the encoder's bias or dilute the true mean.
                 encoded_ops = encoded_ops.masked_fill(~valid_ops[:, :, None], 0.)
