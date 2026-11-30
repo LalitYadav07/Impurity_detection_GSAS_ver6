@@ -162,7 +162,10 @@ class NativeWindowReader:
         result=np.zeros(self.record['nx'],np.float64)
         for n,(index,begin,end)in enumerate(self.rows):
             raw=self.payload[int(self.offsets[n]):int(self.offsets[n+1])].view('<f4')
-            result[begin:end]+=self.factors[n]*f2[index]*raw
+            # Pin the captured NumPy-2 float64 multiplication semantics.
+            # NumPy-1 value-based scalar promotion can otherwise round this
+            # product to float32, unlike the batched array operation below.
+            result[begin:end]+=np.multiply(self.factors[n]*f2[index],raw,dtype=np.float64)
         self.check();return result
     def signals(self,f2,hkl,*,binding):
         """Assemble up to32 states with one pair of complete integrity scans.
@@ -186,7 +189,7 @@ class NativeWindowReader:
         for n,(index,begin,end)in enumerate(self.rows):
             raw=self.payload[int(self.offsets[n]):int(self.offsets[n+1])].view('<f4')
             coefficients=self.factors[n]*f2[:,index]
-            result[:,begin:end]+=coefficients[:,None]*raw[None,:]
+            result[:,begin:end]+=np.multiply(coefficients[:,None],raw[None,:],dtype=np.float64)
         if not np.isfinite(result).all():raise ValueError('Nonfinite batched response')
         self.check();return result
     def close(self):

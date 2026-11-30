@@ -17,10 +17,10 @@ def create(path):
         receipt=w.finish()
     return receipt,layout,hkl,raw,factors
 
-def test_native_order_and_types_are_bitwise_legacy_arithmetic(tmp_path):
+def test_native_order_and_types_are_bitwise_explicit_float64_arithmetic(tmp_path):
     receipt,layout,hkl,raw,factors=create(tmp_path/'cache');f2=np.array([2.,.1,7.,4.])
     expected=np.zeros(8)
-    for (i,b,e),f,k in zip(layout,factors,raw):expected[b:e]+=f*f2[i]*k
+    for (i,b,e),f,k in zip(layout,factors,raw):expected[b:e]+=np.multiply(f*f2[i],k,dtype=np.float64)
     with s.NativeWindowReader(tmp_path/'cache',expected_complete_sha256=receipt['complete']['sha256'],binding=BINDING,owner_check=lambda:None)as r:
         actual=r.signal(f2,hkl,binding=BINDING)
         assert actual.dtype==np.float64 and actual.tobytes()==expected.tobytes()

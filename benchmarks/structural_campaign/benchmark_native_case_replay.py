@@ -17,7 +17,11 @@ def synthetic_values(root):
         complete=writer.finish()
     profiles=np.zeros((2,5),np.float64)
     for i,state in enumerate(f2):
-        for (j,b,e),factor,kernel in zip(layout,factors,kernels):profiles[i,b:e]+=factor*state[j]*kernel
+        for (j,b,e),factor,kernel in zip(layout,factors,kernels):
+            # Python scalar arithmetic supplies an independent double-precision
+            # oracle, unaffected by NumPy's version-dependent scalar promotion.
+            coefficient=float(factor)*float(state[j])
+            profiles[i,b:e]+=np.array([coefficient*float(v)for v in kernel],np.float64)
     return dict(fields=fields,positions=positions,native_a=np.array([1.,1.,1.,0.,0.,0.]),native_f2=f2,native_profiles=profiles,x=np.arange(5,dtype=np.float64),q=np.arange(5,dtype=np.float64),valid=np.ones(5,bool),background=np.zeros(5),metric_arrays={k:np.eye(3)for k in ('canonical_metric','native_metric','expected_native_metric')},metric_proof=dict(exact_native_conversion=True,tolerance_used=False,conversion='pinned GSAS A2cell -> cell2A -> A2Gmat'),window=dict(indices=[0,5],raw_bins=5,calculation_bins=5,range_widened=False,full_axis_retained=True),bank=dict(directory=str(bank),complete_sha256=complete['complete']['sha256'],binding=binding),owner_check=lambda:None)
 
 
