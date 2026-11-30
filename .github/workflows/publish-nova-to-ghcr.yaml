@@ -16,6 +16,8 @@ on:
       - tests/test_preparation_forced_symmetry_certificate.py
       - tests/gpx_recipe/test_profile_dispatch.py
       - tests/gpx_recipe/test_native_cw_peak_batch.py
+      - tests/gpx_recipe/native_cw_capability_probe.py
+      - tests/gpx_recipe/test_native_cw_capability_probe.py
       - tests/gpx_recipe/test_structural_no_change_advisory.py
       - benchmarks/structural_campaign/benchmark_native_case_replay.py
       - .github/workflows/publish-nova-to-ghcr.yaml
@@ -106,6 +108,24 @@ jobs:
             /validation/tests/gpx_recipe/test_profile_dispatch.py \
             /validation/tests/gpx_recipe/test_native_cw_peak_batch.py \
             /validation/tests/gpx_recipe/test_structural_no_change_advisory.py'
+      - name: Inspect native CW capability with bounded parity check
+        timeout-minutes: 2
+        run: |
+          mkdir -p .ci-cw-receipts
+          docker run --rm --network none --cpus=1 --memory=2g --entrypoint python \
+            -v "$PWD/tests/gpx_recipe/native_cw_capability_probe.py:/validation/native_cw_capability_probe.py:ro" \
+            -v "$PWD/.ci-cw-receipts:/receipts" \
+            -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
+            "${IMAGE_NAME}:nova-${GITHUB_SHA}" /validation/native_cw_capability_probe.py --output /receipts/check
+
+      - name: Retain native CW capability evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-native-cw-${{ github.sha }}
+          path: .ci-cw-receipts/
+          if-no-files-found: ignore
+
       - name: Verify production image excludes development fixtures
         run: |
           docker run --rm --entrypoint python \

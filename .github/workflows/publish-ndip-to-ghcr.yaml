@@ -11,6 +11,8 @@ on:
       - scripts/**
       - tests/test_image_scientific_contract.py
       - tests/test_production_image_payload.py
+      - tests/gpx_recipe/native_cw_capability_probe.py
+      - tests/gpx_recipe/test_native_cw_capability_probe.py
       - nova/src/gpx_recipe/**
       - nova/src/radar_pd_nova/signal_quality.py
       - schemas/**
@@ -146,6 +148,24 @@ jobs:
           name: public-catalog-cif-audit
           path: ${{ runner.temp }}/catalog-record-audit
           if-no-files-found: error
+
+      - name: Inspect native CW capability with bounded parity check
+        timeout-minutes: 2
+        run: |
+          mkdir -p .ci-cw-receipts
+          docker run --rm --network none --cpus=1 --memory=2g --entrypoint python \
+            -v "$PWD/tests/gpx_recipe/native_cw_capability_probe.py:/validation/native_cw_capability_probe.py:ro" \
+            -v "$PWD/.ci-cw-receipts:/receipts" \
+            -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
+            "${IMAGE_NAME}:ndip-${GITHUB_SHA}" /validation/native_cw_capability_probe.py --output /receipts/check
+
+      - name: Retain native CW capability evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ndip-native-cw-${{ github.sha }}
+          path: .ci-cw-receipts/
+          if-no-files-found: ignore
 
       - name: Verify production image excludes development fixtures
         run: |
