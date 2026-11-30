@@ -35,4 +35,4 @@ RUN mkdir -p /opt/radar-native/gpx_recipe/live \
         > /opt/radar-symmetry/kernel-patch-provenance.json \
     && python -m gpx_recipe.symmetry.space_group_patch --apply \
         > /opt/radar-symmetry/periodic-site-patch-provenance.json \
-    && python -c "from gpx_recipe.symmetry.worker import runtime_identity,require_runtime; r=runtime_identity(); require_runtime(r,r['magnetic_function_sha256'])"
+    && python -c "import json; from gpx_recipe.symmetry.worker import runtime_identity,require_runtime; r=runtime_identity(); print('Native runtime identity',json.dumps({k:r[k] for k in ('magnetic_function_sha256','native_stack_sha256')},sort_keys=True),flush=True); require_runtime(r,r['magnetic_function_sha256'])"

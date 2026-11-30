@@ -218,7 +218,9 @@ jobs:
           from gpx_recipe.jobs import scientific_environment
           import os
           require_adapters()
-          r=runtime_identity(); require_runtime(r,r["magnetic_function_sha256"])
+          r=runtime_identity()
+          print("Native runtime identity", {k:r[k] for k in ("magnetic_function_sha256","native_stack_sha256")}, flush=True)
+          require_runtime(r,r["magnetic_function_sha256"])
           from GSASII import GSASIIpwd
           from gpx_recipe.live.native_peak_batch import NativePeakBatch
           helper=NativePeakBatch(GSASIIpwd)

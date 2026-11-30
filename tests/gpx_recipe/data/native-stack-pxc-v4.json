@@ -1,0 +1,29 @@
+{
+  "schema": "radar-native-stack-test/v1",
+  "old_stack": {
+    "files": {
+      "BNS_database": "347e158f7b0743c7661de147ea0df9f33becde9dfa2a80e3872e4abeb3ba317d",
+      "GSASIIElem": "f55118c7a83e1e76a20bbdb4e06586a9f36ad0d601d18169f2a4b489e5e882ba",
+      "GSASIIlattice": "322bf618eb31e47806d95cf9aeff259ddb6622ff48b2d21acb456f2527c39b3a",
+      "GSASIImapvars": "03e9e6997372040de7617c5f5e186da1851e63b67b34e8f5c18a5ceff037d218",
+      "GSASIImath": "91f5a4571bab855bf1517257a9ab5c48e4217a791111645b772f1f6e5855e698",
+      "GSASIIscriptable": "ffad52c8fed2ef57f4f485addfe60d106894ed22343aea236f7bec47def39999",
+      "GSASIIspc": "9a41b860f78481a304cf8c939d7dbe4d7d05f95f6565ea2fcf4808a0eb466108",
+      "GSASIIstrIO": "0e88e6cd4c2553ddc977dcc136eb785ae2709ff62644c32c8c039ddb42b52dca",
+      "GSASIIstrMain": "588db183e7713e27bc9aa491aa362e33bc7901274b1d2abd3335998035b5a21a",
+      "GSASIIstrMath": "6fea6023fa33a2585d091b04a479194c37f6efac4336ee29c7bef7af31e930af",
+      "pymatgen.symmetry.maggroups": "cea09bd5f8e38dfe7b3f7feaf8122ee1a6a6e53a3e50f611546cb6919b643544",
+      "pypowder": "895abf0b70909dcd4c280e01effb54e9e245d2e4ded739365841598bbf781241",
+      "pyspg": "30bad548bdb0edd803ec93e4cb39b028e115df684436cf5d2d1d334a465029dd"
+    },
+    "numpy": "2.5.4",
+    "platform": "linux",
+    "scipy": "1.18.1"
+  },
+  "old_digest": "1faf6d3e04b66da688334aa3e56da387a60963c4ef229269d9220a644c0ae70d",
+  "module": "GSASIIstrMath",
+  "new_module_sha256": "2921902f1bb5c55b74fa0f07f3c0ebe0cdb35d372a932d1f7e5b0d03e63dfc31",
+  "new_digest": "351a749258b3cb9921107b2ffc4c67ce33be73816876447050311bbf5bcb6b39",
+  "magnetic_function_sha256": "1573105abefbf382d8f6e79ae4a294f4e6a761061f84385ce50dc850426831ba",
+  "scope": "Software identity regression, not new image numerical qualification."
+}

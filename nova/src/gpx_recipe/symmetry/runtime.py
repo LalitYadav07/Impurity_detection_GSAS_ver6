@@ -5,10 +5,12 @@ from pathlib import Path
 import sys
 from .contracts import digest
 
-# GSAS-II 5843 Linux image with the hash-pinned, independently checked magnetic
-# geometry/displacement and nuclear-powder derivative correction. Legacy immutable workers keep their own
-# original identity; they must not be repinned under an existing protocol.
-VALIDATED_STACKS={'1faf6d3e04b66da688334aa3e56da387a60963c4ef229269d9220a644c0ae70d'}
+# GSAS-II 5843 Linux stack with the exact PXC v4 nuclear-powder correction.
+# This expected identity is derived from the measured v3 stack by replacing
+# only GSASIIstrMath with its independently checked v4 bytes. Image acceptance
+# still measures every native file; no runtime alias or dynamic hash is used.
+# Legacy immutable workers keep their original identity and protocol.
+VALIDATED_STACKS={'351a749258b3cb9921107b2ffc4c67ce33be73816876447050311bbf5bcb6b39'}
 
 
 def native_stack():
