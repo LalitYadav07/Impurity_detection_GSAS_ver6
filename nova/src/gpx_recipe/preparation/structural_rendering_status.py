@@ -2,6 +2,7 @@
 import math
 
 SCHEMA = 'radar-structural-rendering-status/v1'
+PNC_SCHEMA = 'radar-structural-rendering-status/v2'
 COUNT_KEYS = (
     'renderer_requests', 'batched_curve_attempts', 'native_anchor_checks',
     'native_fallback_calls', 'independent_native_checks', 'regenerated_patterns',
@@ -11,6 +12,11 @@ COUNT_KEYS = (
 TIME_KEYS = (
     'forward_including_anchor_seconds', 'independent_native_checks_seconds',
     'regeneration_seconds', 'geometry_label_seconds',
+)
+PNC_COUNT_KEYS = COUNT_KEYS + (
+    'native_capture_attempts', 'cached_state_hits', 'full_native_profile_calls',
+    'direct_structure_factor_calls', 'raw_window_sum_calls', 'cached_peak_fortran_calls',
+    'cache_entries', 'cache_evictions', 'single_bin_noop_wrapper_calls', 'minimum_cell_repeats',
 )
 
 
@@ -25,16 +31,19 @@ def _seconds(value):
 
 def validate(value):
     """Return a bounded JSON copy, or None for missing/legacy/malformed data."""
+    schema=value.get('schema') if isinstance(value,dict) else None
+    if not isinstance(schema,str) or schema not in (SCHEMA,PNC_SCHEMA):return None
+    keys=PNC_COUNT_KEYS if schema==PNC_SCHEMA else COUNT_KEYS
+    methods={'native_pnc_raw'} if schema==PNC_SCHEMA else {'original_native','native_tof_batch'}
     if (not isinstance(value, dict)
             or set(value) != {'schema', 'method', 'patterns', 'switched_to_original', 'anchor_agreement',
                               'counts', 'seconds', 'reasons'}
-            or value['schema'] != SCHEMA
             or not isinstance(value['method'],str)
-            or value['method'] not in {'original_native', 'native_tof_batch'}
+            or value['method'] not in methods
             or type(value['patterns']) is not int or not 1 <= value['patterns'] <= 10**6
             or type(value['switched_to_original']) is not bool
             or (value['anchor_agreement'] is not None and type(value['anchor_agreement']) is not bool)
-            or not isinstance(value['counts'], dict) or set(value['counts']) != set(COUNT_KEYS)
+            or not isinstance(value['counts'], dict) or set(value['counts']) != set(keys)
             or any(not _count(v) for v in value['counts'].values())
             or not isinstance(value['seconds'], dict) or set(value['seconds']) != set(TIME_KEYS)
             or any(not _seconds(v) for v in value['seconds'].values())
@@ -58,7 +67,16 @@ def validate(value):
                 return None
     if counts['regenerated_patterns'] is not None and counts['regenerated_patterns'] > value['patterns']:
         return None
-    return dict(schema=SCHEMA, method=value['method'], patterns=value['patterns'],
+    if schema==PNC_SCHEMA:
+        if counts['minimum_cell_repeats']!=32 or counts['cached_peak_fortran_calls'] not in (None,0):return None
+        for key in ('native_capture_attempts','cached_state_hits','full_native_profile_calls',
+                    'direct_structure_factor_calls','raw_window_sum_calls'):
+            if requests is not None and counts[key] is not None and counts[key]>requests:return None
+        if counts['cache_entries'] is not None and counts['cache_entries']>2:return None
+        captures,hits=counts['native_capture_attempts'],counts['cached_state_hits']
+        if requests is not None and captures is not None and hits is not None and captures+hits>requests:return None
+        if captures is not None and counts['cache_evictions'] is not None and counts['cache_evictions']>captures:return None
+    return dict(schema=schema, method=value['method'], patterns=value['patterns'],
                 switched_to_original=value['switched_to_original'], anchor_agreement=value['anchor_agreement'], counts=counts,
                 seconds=dict(value['seconds']), reasons=reasons)
 
@@ -74,19 +92,32 @@ def summarize(detail):
         return None
     renderer=detail['renderer'];method=renderer.get('method')
     methods={'original native profile':'original_native',
-             'batched native scalars and original native TOF kernels':'native_tof_batch'}
+             'batched native scalars and original native TOF kernels':'native_tof_batch',
+             'native PNC factors plus original float32 CW window sums':'native_pnc_raw'}
     if not isinstance(method,str) or method not in methods:
         return None
     anchor=renderer.get('anchor_comparison')
     if anchor is not None and not isinstance(anchor,dict):return None
     agreement=anchor.get('array_identical') if anchor is not None else None
     if agreement is not None and type(agreement) is not bool:return None
-    counts={key:None for key in COUNT_KEYS}
+    pnc=methods[method]=='native_pnc_raw'
+    counts={key:None for key in (PNC_COUNT_KEYS if pnc else COUNT_KEYS)}
     for dest, source in [('renderer_requests','requests'),('batched_curve_attempts','rendered'),
                          ('native_anchor_checks','native_anchor_checks'),
                          ('native_fallback_calls','native_fallback_calls'),
                          ('kernel_lookup_hits','kernel_hits'),('kernel_lookup_misses','kernel_misses')]:
         counts[dest]=renderer.get(source)
+    if pnc:
+        for dest,source in (
+            ('native_capture_attempts','captures'),('cached_state_hits','hits'),
+            ('full_native_profile_calls','full_native_calls'),
+            ('direct_structure_factor_calls','structure_factor_only_calls'),
+            ('raw_window_sum_calls','raw_window_sum_calls'),
+            ('cached_peak_fortran_calls','cached_peak_fortran_calls'),
+            ('cache_entries','cache_entries'),('cache_evictions','evictions'),
+            ('single_bin_noop_wrapper_calls','single_bin_noop_wrapper_calls'),
+            ('minimum_cell_repeats','minimum_cell_repeats')):
+            counts[dest]=renderer.get(source)
     counts['independent_native_checks']=detail.get('independent_native_checks',
         detail.get('independent_native_anchor_checks'))
     counts['regenerated_patterns']=detail.get('regenerated_examples')
@@ -120,7 +151,7 @@ def summarize(detail):
             if not reason:return None
             reasons.append(dict(kind=kind,reason=reason,count=count))
     if len(reasons)>16:return None
-    return validate(dict(schema=SCHEMA,method=methods[method],patterns=detail.get('examples'),
+    return validate(dict(schema=PNC_SCHEMA if pnc else SCHEMA,method=methods[method],patterns=detail.get('examples'),
                          switched_to_original=detail.get('original_profile_fallback',False),
                          anchor_agreement=agreement,
                          counts=counts,seconds=seconds,reasons=reasons))

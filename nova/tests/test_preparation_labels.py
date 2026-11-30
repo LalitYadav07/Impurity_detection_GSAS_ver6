@@ -330,6 +330,23 @@ def rendering_entry(tmp_path,status):
     return library,entry,seen
 
 
+def test_pnc_raw_rendering_receipt_reaches_saved_entry_ui(tmp_path):
+    from gpx_recipe.preparation.structural_rendering_status import summarize
+    from radar_pd_nova.preparation_labels import rendering_description
+    status=summarize(dict(examples=32,independent_native_checks=2,regenerated_examples=0,
+        renderer=dict(method='native PNC factors plus original float32 CW window sums',
+            requests=32,captures=1,hits=31,full_native_calls=1,structure_factor_only_calls=31,
+            raw_window_sum_calls=32,cached_peak_fortran_calls=0,cache_entries=1,evictions=0,
+            single_bin_noop_wrapper_calls=0,minimum_cell_repeats=32,bypasses={})))
+    library,entry,seen=rendering_entry(tmp_path,status);value=rendering_description(library,entry)
+    assert value['summary']=='PNC native window reuse · 32 patterns'
+    assert 'Original native profiles, including anchors: 1' in value['details']
+    assert 'Peak-kernel calls during saved-window sums: 0' in value['details']
+    assert not any(line.startswith('Native fallbacks:') for line in value['details'])
+    assert any('at least 32 patterns' in line for line in value['details'])
+    assert seen==['entries/patterns/entry.json']
+
+
 def test_rendering_details_keep_anchor_fallback_and_checks_separate(tmp_path):
     from gpx_recipe.preparation.structural_rendering_status import summarize
     from radar_pd_nova.preparation_labels import rendering_description
@@ -391,7 +408,8 @@ def test_rejected_first_anchor_is_visible_before_any_later_fallback(tmp_path):
     assert 'Native fallbacks: 0' in display['details']
 
 
-def test_actual_examples_receipt_reaches_rendering_ui(monkeypatch,tmp_path):
+@pytest.mark.parametrize('renderer_kind',['tof','pnc'])
+def test_actual_examples_receipt_reaches_rendering_ui(monkeypatch,tmp_path,renderer_kind):
     from gpx_recipe.preparation import structural_jobs as jobs,structural_examples
     from gpx_recipe.preparation.structural_rendering_status import summarize
     from gpx_recipe.symmetry.compiler import file_sha
@@ -408,6 +426,11 @@ def test_actual_examples_receipt_reaches_rendering_ui(monkeypatch,tmp_path):
         regenerated_examples=0,original_profile_fallback=False,
         renderer=dict(method='batched native scalars and original native TOF kernels',
                       requests=4,rendered=4,native_anchor_checks=1,native_fallback_calls=0))
+    if renderer_kind=='pnc':
+        detail.update(examples=32,renderer=dict(method='native PNC factors plus original float32 CW window sums',
+            requests=32,captures=1,hits=31,full_native_calls=1,structure_factor_only_calls=31,
+            raw_window_sum_calls=32,cached_peak_fortran_calls=0,cache_entries=1,evictions=0,
+            single_bin_noop_wrapper_calls=0,minimum_cell_repeats=32,bypasses={}))
     def generate(*args,**kwargs):
         out.mkdir();(out/'examples.json').write_text(json.dumps(detail));(out/'examples.npz').write_bytes(b'fixture')
         detail['examples_sha256']=file_sha(out/'examples.npz');return detail
@@ -422,8 +445,13 @@ def test_actual_examples_receipt_reaches_rendering_ui(monkeypatch,tmp_path):
     library=SimpleNamespace(root=tmp_path,verify_assets=verify)
     entry=dict(state='prepared',model=dict(kind='structural-examples',settings=settings,grid={}),files=[dict(path=name)])
     display=rendering_description(library,entry)
-    assert display['summary']=='Native kernel batching · 4 patterns'
-    assert 'Native anchor checks: 1' in display['details']
+    if renderer_kind=='tof':
+        assert display['summary']=='Native kernel batching · 4 patterns'
+        assert 'Native anchor checks: 1' in display['details']
+    else:
+        assert display['summary']=='PNC native window reuse · 32 patterns'
+        assert 'Native window captures: 1' in display['details']
+        assert 'Raw window sums: 32' in display['details']
     assert result['entry_sha256']==digest and seen==[name]
 
 

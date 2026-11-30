@@ -168,9 +168,12 @@ def _rendering_from_detail(detail):
         if detail is not None and 'rendering_status' in detail:
             return dict(summary='Rendering details unavailable',details=['The saved rendering report could not be read; no counts were inferred.'])
         return dict(summary='Rendering details unavailable',details=['This saved block did not record compatible rendering details.'])
-    mode='Original native rendering' if status['method']=='original_native' else 'Native kernel batching'
+    pnc=status['method']=='native_pnc_raw'
+    mode=('PNC native window reuse' if pnc else
+        'Original native rendering' if status['method']=='original_native' else 'Native kernel batching')
     if (status['switched_to_original'] or status['anchor_agreement'] is False
-            or (status['counts']['native_fallback_calls'] or 0)>0):mode+=' · native fallback used'
+            or (status['counts']['native_fallback_calls'] or 0)>0
+            or pnc and status['reasons']):mode+=' · native fallback used'
     lines=[];counts=status['counts']
     if status['anchor_agreement'] is not None:
         lines.append('Native anchor agreement: '+('matched' if status['anchor_agreement'] else 'did not match'))
@@ -186,6 +189,16 @@ def _rendering_from_detail(detail):
                       ('compiled_native_kernels','Native kernel evaluations in completed batches'),
                       ('parent_native_calls','Parent native calculations')]:
         if counts[key] is not None:lines.append(f'{label}: {counts[key]:,}')
+    if pnc:
+        for key,label in (
+            ('native_capture_attempts','Native window captures'),('cached_state_hits','States using saved windows'),
+            ('full_native_profile_calls','Original native profiles, including anchors'),
+            ('direct_structure_factor_calls','Structure-factor updates'),('raw_window_sum_calls','Raw window sums'),
+            ('cached_peak_fortran_calls','Peak-kernel calls during saved-window sums'),
+            ('cache_entries','Retained exact cells'),('cache_evictions','Released exact-cell entries'),
+            ('single_bin_noop_wrapper_calls','Native single-bin no-op returns')):
+            if counts[key] is not None:lines.append(f'{label}: {counts[key]:,}')
+        lines.append(f"Automatic reuse requires at least {counts['minimum_cell_repeats']:,} patterns at the same exact cell; other states use original native rendering.")
     for key,label in [('forward_including_anchor_seconds','Forward rendering, including anchors'),
                       ('independent_native_checks_seconds','Independent checks'),
                       ('regeneration_seconds','Regeneration')]:
