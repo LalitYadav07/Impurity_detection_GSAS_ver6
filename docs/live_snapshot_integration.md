@@ -47,11 +47,20 @@ is preparing, the last verified result and its identity remain visible.
 ## Native runtime
 
 Production accepts the shared build-time-corrected GSAS-II source hash
-`6fea6023fa33a2585d091b04a479194c37f6efac4336ee29c7bef7af31e930af`
+`2921902f1bb5c55b74fa0f07f3c0ebe0cdb35d372a932d1f7e5b0d03e63dfc31`
 without changing native functions at runtime. The earlier Mac/pilot correction
 adapter is retained solely behind `RADAR_PD_LOCAL_EXPERIMENTAL_BACKEND=1`, for
 explicit local experimental replay. It is not a route to change old immutable
 campaigns or their protocol identity.
+
+The v4 build patch extends nuclear powder Friedel-intensity averaging and the
+off-diagonal Uij derivative factor to PXC. PNC/PNT and single-crystal behavior
+is preserved. Old v3 source/function fingerprints are rejected by current
+runtime guards; inherited v3 images require an exact build-time migration.
+Prepared profiles, starting banks and checkpoints remain bound to their
+original native and package identities and are not silently requalified.
+This correction alone does not admit X-ray preparation, measured ranking,
+variable-cell PXC derivatives or every X-ray instrument configuration.
 
 ## Remaining integration gates
 

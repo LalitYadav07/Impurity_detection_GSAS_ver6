@@ -12,7 +12,8 @@ from pathlib import Path
 import threading
 
 VERSION = 'virtual-powder-gsas-corrections/1'
-PINNED_PRODUCTION_STRMATH = '6fea6023fa33a2585d091b04a479194c37f6efac4336ee29c7bef7af31e930af'
+from ..symmetry.kernel_patch import CORRECTED_PRODUCTION_SHA256, PREVIOUS_PRODUCTION_SHA256
+PINNED_PRODUCTION_STRMATH = CORRECTED_PRODUCTION_SHA256
 PINNED_STRMATH = '5b39f376fa8555e88bfec8496cf5c475b4fdfe7d6d78ac05caaa1363cb617938'
 PINNED_LINUX_STRMATH = 'cc56d2ff8855a773cb1a48ec7576d5bdcb8850ec6a73e10d43e093874108173f'
 _LOCK = threading.Lock()
@@ -45,6 +46,8 @@ def build_functions(module):
         hashes = {name: hashlib.sha256(inspect.getsource(getattr(module,name)).encode()).hexdigest()
                   for name in ('MagStructureFactor2','MagStructureFactorDerv','StructureFactor2')}
         return {}, hashes
+    if native_hash == PREVIOUS_PRODUCTION_SHA256:
+        raise RuntimeError('The previous nuclear powder runtime requires a new v4 image; old fingerprints are not aliases')
     if os.environ.get('RADAR_PD_LOCAL_EXPERIMENTAL_BACKEND') != '1':
         raise RuntimeError('Legacy correction adapter is restricted to explicit local replay; use the shared pinned worker')
     if native_hash not in (PINNED_STRMATH,PINNED_LINUX_STRMATH):

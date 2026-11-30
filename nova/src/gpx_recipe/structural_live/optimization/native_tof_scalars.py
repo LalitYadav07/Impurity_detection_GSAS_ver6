@@ -12,6 +12,7 @@ import inspect
 import types
 import numpy as np
 from ...live.native_peak_records import PackedPeakRecords
+from ...symmetry.kernel_patch import CORRECTED_NUCLEAR_FUNCTIONS
 
 
 class ScalarBatchUnavailable(ValueError):
@@ -24,7 +25,7 @@ FUNCTION_SOURCES={
     'GetSampleSigGam':'b9436e2acfcd03f79cf1840e2ba8d415c4c754fe9428db2482d2cf9e407e2ff9',
     'GetIntensityCorr':'605dcf95a29bf5fe5f0147b8dc753566c38285bcc45ac937dfdb660c6a188efb',
     'GetAbsorb':'0419ccfc877eca85248da49cdcc3b9aa9268f921b0282bc1a9329e36b9f340d1',
-    'StructureFactor2':'adac1ed638a4a062ff606676b2aeb4e43522b7ffa4b44bb388333f49c3672309',
+    'StructureFactor2':CORRECTED_NUCLEAR_FUNCTIONS['StructureFactor2'],
 }
 WIDTH_SOURCE='de20bc0b7f1dc5b4b97d8ce27302cf2fdc3e09c59f2e4a821a1e01ffe136101d'
 

@@ -41,10 +41,8 @@ def require_nuclear_runtime():
     """Bind the actual scattering implementation, not only scriptable wrappers."""
     g = gsas(); prefix = g.__package__ + '.' if g.__package__ else ''
     native = importlib.import_module(prefix+'GSASIIstrMath')
-    expected = {
-        'StructureFactor2':'adac1ed638a4a062ff606676b2aeb4e43522b7ffa4b44bb388333f49c3672309',
-        'StructureFactorDerv2':'ad383d99b7e2ab6adc160e9f9d1daf6e91f1eb74a86ebc3b2cadacc33068cd6a',
-    }
+    from ..symmetry.kernel_patch import CORRECTED_NUCLEAR_FUNCTIONS
+    expected = CORRECTED_NUCLEAR_FUNCTIONS
     actual = {name:hashlib.sha256(inspect.getsource(getattr(native,name)).encode()).hexdigest() for name in expected}
     if actual != expected:
         raise ValueError('Structural live work requires the reviewed nuclear powder intensity/derivative runtime; build a separate qualified runtime')

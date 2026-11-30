@@ -23,7 +23,8 @@ from gpx_recipe.planning import instrument
 from gpx_recipe.planning.io import write_json
 
 
-NATIVE_SHA256 = "6fea6023fa33a2585d091b04a479194c37f6efac4336ee29c7bef7af31e930af"
+from gpx_recipe.symmetry.kernel_patch import CORRECTED_PRODUCTION_SHA256
+NATIVE_SHA256 = CORRECTED_PRODUCTION_SHA256
 BANDS = (
     ("band1", "2026B_HighRes_60HzB1_CWL0p8.instprm", .3, 3.1),
     ("band2", "2026B_HighRes_60HzB2_CWL1p5.instprm", .55, 7.24),

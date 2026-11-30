@@ -23,7 +23,8 @@ ENV PYTHONPATH=/opt/ndip/src \
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MPLBACKEND=Agg
 RUN python -m pip install --no-cache-dir --no-deps /opt/ndip \
     && python -m pip check \
-    && python -c "from gpx_recipe.live.validated_backend import backend_identity; assert backend_identity()['native_sources']['GSASIIstrMath.py']=='6fea6023fa33a2585d091b04a479194c37f6efac4336ee29c7bef7af31e930af'" \
+    && python -m gpx_recipe.symmetry.kernel_patch --apply > /opt/ndip/kernel-patch-provenance.json \
+    && python -c "from gpx_recipe.live.validated_backend import backend_identity; from gpx_recipe.symmetry.kernel_patch import CORRECTED_PRODUCTION_SHA256; assert backend_identity()['native_sources']['GSASIIstrMath.py']==CORRECTED_PRODUCTION_SHA256" \
     && python -c 'from nova.galaxy import Connection; from radar_pd_nova.unet_core.production import FocusTransitionPredictor; FocusTransitionPredictor()._load(); from radar_pd_nova.unet_core.full_q_production import FullQTransitionPredictor; FullQTransitionPredictor()._load()' \
     && python -m compileall -q /opt/ndip/src \
     && mkdir -p /work && chown radar:radar /work

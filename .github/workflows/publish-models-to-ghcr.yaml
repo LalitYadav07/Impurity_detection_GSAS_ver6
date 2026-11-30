@@ -122,6 +122,51 @@ jobs:
             -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
             -v "$PWD/tests/gpx_recipe/test_refinement_cli_image_native.py:/validation/test_refinement_cli_image_native.py:ro" \
             "$IMAGE" -c 'cd /tmp && python /validation/test_refinement_cli_image_native.py'
+      - name: Verify installed PXC powder and triclinic derivatives
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-pxc-native
+          name="pxc-production-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          timeout --signal=TERM --kill-after=10s 180s \
+            docker run --rm --name "$name" --cpus=1 --memory=8g --pids-limit=256 --entrypoint sh \
+              -v "$PWD/tests/gpx_recipe/pxc_native_control.py:/validation-tests/pxc_native_control.py:ro" \
+              -v "$PWD/tests/gpx_recipe/pxc_powder_control.py:/validation-tests/pxc_powder_control.py:ro" \
+              -v "$PWD/tests/gpx_recipe/test_pxc_powder_control_native.py:/validation-tests/test_pxc_powder_control_native.py:ro" \
+              -v "$PWD/ci-pxc-native:/receipts" \
+              -e PXC_NATIVE_OUTPUT=/receipts/native -e PXC_INSTALLED_PACKAGE=/opt/radar-symmetry/gpx_recipe \
+              -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+              -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
+              "$IMAGE" -c '
+          python -m pip install --quiet pytest==8.4.2 &&
+          cd /tmp &&
+          export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}/validation-tests" &&
+          python -c "import os; from pathlib import Path; from gpx_recipe.symmetry import kernel_patch as k; from gpx_recipe.structural_live.native import require_nuclear_runtime; assert Path(k.__file__).resolve()==Path(os.environ[\"PXC_INSTALLED_PACKAGE\"])/\"symmetry/kernel_patch.py\"; assert k.PATCH_VERSION==\"radar-gsas-powder-geometry/4\"; assert require_nuclear_runtime()[\"functions\"]==k.CORRECTED_NUCLEAR_FUNCTIONS" &&
+          python -m pytest -q -o cache_dir=/tmp/pytest-pxc --junitxml=/receipts/tests.xml /validation-tests/test_pxc_powder_control_native.py &&
+          python -c "import xml.etree.ElementTree as E; cases=E.parse(\"/receipts/tests.xml\").findall(\".//testcase\"); assert len(cases)==1 and all(c.find(k)is None for c in cases for k in(\"skipped\",\"failure\",\"error\")), \"One real installed PXC test must pass without skips\""'
+
+      - name: Bound PXC native regression receipts
+        id: pxc_bounded
+        if: always()
+        run: |
+          python - <<'PY_LIMIT'
+          from pathlib import Path
+          files=list(Path('ci-pxc-native').rglob('*'))
+          assert all(not p.is_symlink()for p in files)
+          files=[p for p in files if p.is_file()]
+          assert len(files)<=400 and sum(p.stat().st_size for p in files)<=16*1024**2
+          PY_LIMIT
+
+      - name: Retain PXC native regression receipts
+        if: ${{ always() && steps.pxc_bounded.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.image_variant || 'models' }}-pxc-native-${{ github.sha }}
+          path: ci-pxc-native/
+          if-no-files-found: error
+
       - name: Verify installed fixed-cell preparation helpers
         run: |
           docker run --rm --entrypoint sh \

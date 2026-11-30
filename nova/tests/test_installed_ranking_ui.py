@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 import pytest
 from verify_installed_ranking_ui import MODULES,FOCUS,sources,focused
+import verify_installed_ranking_ui as installed
 
 
 def fixture(tmp_path):
@@ -42,3 +43,23 @@ def test_focus_is_checked_without_repeating_existing_suite(tmp_path):
 @pytest.mark.parametrize('kwargs',[dict(count=138),dict(duplicate=True),dict(bad='skipped'),dict(bad='failure'),dict(bad='error')])
 def test_incomplete_or_nonpassing_focus_is_rejected(tmp_path,kwargs):
     with pytest.raises(ValueError):focused(junit(tmp_path,**kwargs))
+
+
+@pytest.mark.parametrize('actual',['0.7.67','0.7.68'])
+def test_installed_package_version_matches_release_before_source_checks(tmp_path,monkeypatch,actual):
+    output=tmp_path/'provenance.json'
+    calls=[]
+    monkeypatch.setattr(installed.importlib.metadata,'version',lambda name:actual)
+    monkeypatch.setattr(installed,'sources',lambda *args:calls.append(args)or {})
+    monkeypatch.setenv('RADAR_RELEASE_SHA','a'*40)
+    monkeypatch.setenv('RADAR_IMAGE_ID','sha256:'+'b'*64)
+    monkeypatch.setattr(installed.sys,'argv',['verify','provenance','--expected',str(tmp_path),
+        '--version','0.7.68','--output',str(output)])
+    if actual=='0.7.67':
+        with pytest.raises(ValueError,match='Exact image/version/source provenance required'):
+            installed.main()
+        assert not calls and not output.exists()
+    else:
+        installed.main()
+        assert len(calls)==1
+        assert installed.json.loads(output.read_text())['version']=='0.7.68'

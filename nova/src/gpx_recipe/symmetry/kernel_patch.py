@@ -14,7 +14,17 @@ import inspect
 import json
 from pathlib import Path
 
-PATCH_VERSION = 'radar-gsas-powder-geometry/3'
+PATCH_VERSION = 'radar-gsas-powder-geometry/4'
+PREVIOUS_PRODUCTION_SHA256 = '6fea6023fa33a2585d091b04a479194c37f6efac4336ee29c7bef7af31e930af'
+CORRECTED_PRODUCTION_SHA256 = '2921902f1bb5c55b74fa0f07f3c0ebe0cdb35d372a932d1f7e5b0d03e63dfc31'
+PREVIOUS_NUCLEAR_FUNCTIONS = {
+    'StructureFactor2': 'adac1ed638a4a062ff606676b2aeb4e43522b7ffa4b44bb388333f49c3672309',
+    'StructureFactorDerv2': 'ad383d99b7e2ab6adc160e9f9d1daf6e91f1eb74a86ebc3b2cadacc33068cd6a',
+}
+CORRECTED_NUCLEAR_FUNCTIONS = {
+    'StructureFactor2': '3bb98a0432d6c55e3f5fb7675ec0ad27d977c63b2f0640829e9ece2a6cd32854',
+    'StructureFactorDerv2': '0ba3d4ed301bd5d1165beb97985bb3320575e064aaf011d62c7bc524281dc140',
+}
 ORIGINAL_FILE_SHA256 = '2c9875e52546547b6ac565d1d0f25aabf5f06b1e1aba43fa8dd4cf359353f559'
 ORIGINAL_FUNCTION_SHA256 = {
     'MagStructureFactor2': '82076dc0571cad6d6e2882c5f7ced9003f08af94449aa293b0fb4c5c2ae7b9f6',
@@ -30,22 +40,22 @@ NUCLEAR_DERIVATIVE_SHA256 = 'a3985fab5a791bbe60a52b1822545491c48eb1a659e3ea32b3b
 
 
 def corrected_nuclear_function(original):
-    """Average Friedel intensities for unpolarized neutron powder only.
+    """Average Friedel intensities for nuclear PNC, PNT and PXC powder.
 
     The imaginary scattering lengths can make F(h) and F(-h) different.
     Their intensities are averaged; their amplitudes must not be added.
-    Single-crystal and X-ray paths retain the original behavior.
+    Single-crystal paths retain the original behavior.
     """
     if sha256(original) != NUCLEAR_FUNCTION_SHA256:
         raise ValueError('The pinned nuclear powder function changed')
     return replace_once(original,
         'refl.T[9] = np.sum(fas[:,:],axis=0)**2+np.sum(fbs[:,:],axis=0)**2',
-        "refl.T[9] = (np.sum(fas**2,axis=0)+np.sum(fbs**2,axis=0) if hType in ('PNC','PNT') "
+        "refl.T[9] = (np.sum(fas**2,axis=0)+np.sum(fbs**2,axis=0) if hType in ('PNC','PNT','PXC') "
         "else np.sum(fas[:,:],axis=0)**2+np.sum(fbs[:,:],axis=0)**2)")
 
 
 def corrected_nuclear_derivative(original):
-    """Differentiate the two occurrences of each off-diagonal neutron Uij.
+    """Differentiate both occurrences of nuclear powder off-diagonal Uij.
 
     UijtoU6 stores one off-diagonal element. In h^T U h, U12, U13 and
     U23 each occur twice. Keep other radiation/geometry paths unchanged.
@@ -54,7 +64,7 @@ def corrected_nuclear_derivative(original):
         raise ValueError('The pinned nuclear powder derivative changed')
     updated = replace_once(original,
         '    for i in range(len(Tdata)):         #loop over atoms',
-        "    nuclear_offdiag_factor = 2.0 if hType in ('PNC','PNT') else 1.0\n"
+        "    nuclear_offdiag_factor = 2.0 if hType in ('PNC','PNT','PXC') else 1.0\n"
         '    for i in range(len(Tdata)):         #loop over atoms')
     for index, axis in enumerate(('12', '13', '23'), start=3):
         updated = replace_once(updated,
@@ -84,6 +94,26 @@ def replace_once(source,old,new):
 def corrected_source(source):
     """Return a reviewed source variant, without executing or modifying it."""
     source_sha=sha256(source)
+    if source_sha == PREVIOUS_PRODUCTION_SHA256:
+        # Upgrade an exact inherited v3 image at build time only. Runtime
+        # consumers accept the new fingerprint, never alias the old one.
+        for name,expected in PREVIOUS_NUCLEAR_FUNCTIONS.items():
+            if sha256(function_source(source,name))!=expected:
+                raise ValueError('The previous nuclear function changed: '+name)
+        patched=replace_once(source,
+            "if hType in ('PNC','PNT') else np.sum(fas[:,:],axis=0)**2+np.sum(fbs[:,:],axis=0)**2",
+            "if hType in ('PNC','PNT','PXC') else np.sum(fas[:,:],axis=0)**2+np.sum(fbs[:,:],axis=0)**2")
+        patched=replace_once(patched,
+            "nuclear_offdiag_factor = 2.0 if hType in ('PNC','PNT') else 1.0",
+            "nuclear_offdiag_factor = 2.0 if hType in ('PNC','PNT','PXC') else 1.0")
+        functions={name:sha256(function_source(patched,name)) for name in CORRECTED_NUCLEAR_FUNCTIONS}
+        if sha256(patched)!=CORRECTED_PRODUCTION_SHA256 or functions!=CORRECTED_NUCLEAR_FUNCTIONS:
+            raise ValueError('Previous production source did not produce exact v4 bytes')
+        return patched,dict(version=PATCH_VERSION,source_variant='production-v3',
+            original_file_sha256=source_sha,corrected_file_sha256=sha256(patched),
+            original_functions=dict(PREVIOUS_NUCLEAR_FUNCTIONS),corrected_functions=functions,
+            scope='Build-only PXC nuclear powder Friedel averaging and off-diagonal Uij derivatives',
+            rationale='Preserve PNC/PNT and single-crystal calculations; add PXC to the two nuclear powder conditions')
     desktop=source_sha==DESKTOP_FILE_SHA256
     if source_sha not in {ORIGINAL_FILE_SHA256,DESKTOP_FILE_SHA256}:
         raise ValueError('Unreviewed GSAS-II source; refusing magnetic-kernel correction')
@@ -154,7 +184,7 @@ def corrected_source(source):
         corrected_file_sha256=sha256(patched),
         original_functions=all_original,
         corrected_functions={name:sha256(function_source(patched,name)) for name in all_original},
-        scope='Commensurate PNC/PNT magnetic geometry, symmetry-rotated ADPs, nuclear Friedel intensity averaging and nuclear anisotropic derivatives',
+        scope='Commensurate PNC/PNT magnetic geometry, symmetry-rotated ADPs, PNC/PNT/PXC nuclear Friedel intensity averaging and nuclear anisotropic derivatives',
         rationale='Use consistent Cartesian transforms, average nuclear powder intensities over h and -h, and differentiate both off-diagonal Uij contributions')
     if desktop:
         record.update(source_variant='desktop-dcd09eb',non_powder_magnetic_fallback_preserved=True)
