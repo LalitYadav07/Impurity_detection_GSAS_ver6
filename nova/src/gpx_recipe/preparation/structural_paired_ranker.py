@@ -210,6 +210,12 @@ class Ranker:
         import torch
         if np.any(prepared['coverage']<.999):
             raise ValueError('This structural ranker is not qualified for missing coordinate intervals')
+        # Compare the validated three-curve input before mean subtraction can
+        # turn a zero difference into a nonzero model channel. This is exact
+        # prepared-input equality, not a noise threshold or a symmetry claim.
+        raw=prepared['features']
+        unchanged=(prepared.get('identical_common_foreground') is True
+                   or (np.array_equal(raw[0],raw[1]) and np.all(raw[2]==0)))
         feature=(prepared['features']-self.mean)/self.scale
         distance=float(distances(self.support_prototypes,feature.reshape(1,-1))[0])
         inside=bool(distance<=self.support_limit+np.finfo(np.float32).eps*max(1.,self.support_limit))
@@ -217,10 +223,8 @@ class Ranker:
             nearest_training_rms=distance,validation_maximum_rms=self.support_limit,statistical_coverage_qualified=False)
         scores=None;available=False;reason='This pattern is outside the prepared simulations; retain all families for native refinement'
         embeddings=[]
-        unchanged=(self.metadata['reference_kind']==weights.FIXED_REFERENCE_KIND
-                   and prepared.get('identical_common_foreground') is True)
         if unchanged:
-            reason='The measured pair has no difference in the common Q bins; retain the reference and every native hypothesis'
+            reason='The reference and current pattern have no difference in the supported Q bins; retain the reference and every native hypothesis'
         elif inside:
             from .structural_readout_health import forward
             with torch.no_grad():logits,active=forward(self.model,torch.from_numpy(feature[None]),

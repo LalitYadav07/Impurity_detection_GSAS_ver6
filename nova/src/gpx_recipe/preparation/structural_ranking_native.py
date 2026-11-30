@@ -319,7 +319,10 @@ def rank_gpx(input_root,protocol,destination,*,source_override=None,observation=
             except (OSError,ValueError,ImportError,KeyError,TypeError,IndexError) as error:
                 checks.append(dict(entry=row['entry'],status='incompatible',reason=str(error)[:600]))
         else:
-            result=fallback('Prepared ranking is unavailable for this scan; the complete native search is retained',
+            reasons=list(dict.fromkeys(check['reason'] for check in checks))
+            reason=('Prepared ranking unavailable: '+'; '.join(reasons) if reasons else
+                    'Prepared ranking is unavailable for this scan; the complete native search is retained')
+            result=fallback(reason,
                                snapshot=snapshot,support=support)
     except (OSError,ValueError,ImportError,KeyError,TypeError,IndexError) as error:
         result=fallback('Native ranking admission did not complete: '+str(error)[:600],snapshot=snapshot)
