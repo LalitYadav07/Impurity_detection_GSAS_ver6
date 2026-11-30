@@ -1,0 +1,81 @@
+name: Public corrected PXC candidate control
+
+on:
+  push:
+    branches:
+      - codex/pxc-corrected-20261130
+    paths:
+      - tests/gpx_recipe/pxc_native_control.py
+      - tests/gpx_recipe/pxc_candidate_patch.py
+      - tests/gpx_recipe/pxc_candidate.Dockerfile
+      - tests/gpx_recipe/pxc_corrected_control.py
+      - tests/gpx_recipe/test_pxc_corrected_control.py
+      - .github/workflows/pxc-corrected-control.yaml
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: corrected-pxc-control-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  corrected-public-control:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      BASE_IMAGE: ghcr.io/lalityadav07/impurity_detection_gsas_ver6@sha256:608dfdece7bf37d2541867440bdb6366676d420c16313ab964fda4ec24c87aef
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the two-condition native overlay only
+        run: |
+          set -euo pipefail
+          docker pull "$BASE_IMAGE"
+          mkdir -p ci-pxc-build/tests/gpx_recipe ci-pxc-corrected
+          cp tests/gpx_recipe/pxc_candidate_patch.py tests/gpx_recipe/pxc_candidate.Dockerfile ci-pxc-build/tests/gpx_recipe/
+          docker build --network=none -f ci-pxc-build/tests/gpx_recipe/pxc_candidate.Dockerfile -t pxc-candidate:$GITHUB_SHA ci-pxc-build
+          docker image inspect --format '{{json .RepoDigests}}' "$BASE_IMAGE" > ci-pxc-corrected/base-image.json
+          docker image inspect --format '{{.Id}}' pxc-candidate:$GITHUB_SHA > ci-pxc-corrected/candidate-image.txt
+          printf '%s\n' "$GITHUB_SHA" > ci-pxc-corrected/source.txt
+          sha256sum tests/gpx_recipe/pxc_candidate_patch.py tests/gpx_recipe/pxc_corrected_control.py tests/gpx_recipe/pxc_native_control.py > ci-pxc-corrected/source-sha256.txt
+      - name: Run the fixed public candidate control
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="pxc-candidate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          timeout --signal=TERM --kill-after=15s 120s \
+            docker run --rm --name "$name" --init --network none \
+              --cpus=1 --memory=8g --pids-limit=256 --read-only \
+              --tmpfs /tmp:rw,size=134217728 --entrypoint python \
+              -e HOME=/tmp -e MPLCONFIGDIR=/tmp/matplotlib -e PYTHONDONTWRITEBYTECODE=1 \
+              -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
+              -v "$PWD/tests/gpx_recipe/pxc_native_control.py:/validation/pxc_native_control.py:ro" \
+              -v "$PWD/tests/gpx_recipe/pxc_corrected_control.py:/validation/pxc_corrected_control.py:ro" \
+              -v "$PWD/tests/gpx_recipe/pxc_candidate_patch.py:/validation/pxc_candidate_patch.py:ro" \
+              -v "$PWD/ci-pxc-corrected:/receipts" \
+              pxc-candidate:$GITHUB_SHA /validation/pxc_corrected_control.py \
+                --output /receipts/native --patch-receipt /opt/radar-diagnostics/PXC-PATCH.json \
+              > ci-pxc-corrected/stdout.log 2> ci-pxc-corrected/stderr.log
+      - name: Bound all retained public output
+        id: bounded
+        if: always()
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          paths = list(Path('ci-pxc-corrected').rglob('*'))
+          assert all(not p.is_symlink() for p in paths)
+          files = [p for p in paths if p.is_file()]
+          assert len(files) <= 250
+          assert sum(p.stat().st_size for p in files) <= 16*1024**2
+          PY
+      - name: Preserve outputs even when a scientific gate fails
+        if: ${{ always() && steps.bounded.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-pxc-corrected-${{ github.sha }}
+          path: ci-pxc-corrected/
+          retention-days: 30
+          if-no-files-found: error
