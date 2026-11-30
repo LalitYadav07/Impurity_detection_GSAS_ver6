@@ -232,6 +232,8 @@ def run(output, receipt, *, _runtime=candidate_runtime):
         if (calls.counts["SF_entered"] != 129 or calls.counts["SF_exited"] != 129
                 or calls.counts["derivative_entered"] != 2 or calls.counts["derivative_exited"] != 2
                 or calls.counts["profile_entered"] != 4 or calls.counts["profile_exited"] != 4
+                or calls.counts["peak_entered"] != 100 or calls.counts["peak_exited"] != 100
+                or calls.counts["initialization_entered"] != 1 or calls.counts["initialization_exited"] != 1
                 or calls.counts["refinement"] != 0):
             raise ValueError("Exact candidate call ledger not completed")
         result["passed"] = all(r["passed"] for r in result["direct"])
