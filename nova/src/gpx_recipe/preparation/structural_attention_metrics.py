@@ -25,11 +25,13 @@ def _evaluation_batches(rows,indices,*,prior):
 
 
 def evaluate(model,rows,targets,indices,mean,scale,classes,*,prior=None,clean=None,_logits_sink=None,
-             _mode_context=None,_mode_interval_evaluation=None,_groups=None):
+             _mode_context=None,_mode_interval_evaluation=None,_groups=None,_classification_summary=False):
     import torch
     from .structural_observation_metrics import ObservationMetrics
     from .structural_label_retention import LabelRetention
     labels={key:LabelRetention(classes.tolist(),k) for key,k in [('top1',1),('top5',5)]}
+    from .structural_validation_readiness import Accumulator,SUMMARY
+    readiness=Accumulator(classes.tolist(),len(indices))if _classification_summary else None
     observations=None if clean is None else ObservationMetrics(clean,len(rows),len(classes),class_values=classes.tolist())
     counts=np.zeros(len(classes),np.int64);one=np.zeros(len(classes));five=one.copy()
     total=correct_one=correct_five=0;loss_sum=0.;class_nll=np.zeros(len(classes),np.float64)
@@ -59,6 +61,7 @@ def evaluate(model,rows,targets,indices,mean,scale,classes,*,prior=None,clean=No
             loss_sum+=float(loss.sum());order=np.argsort(-logits.numpy(),axis=1,kind='stable')
             class_nll+=np.where(allowed,negative.numpy(),0.).sum(0,dtype=np.float64)
         else:order=np.broadcast_to(np.argsort(-prior,kind='stable'),allowed.shape)
+        if readiness is not None:readiness.add(order[:,0].tolist(),allowed.tolist())
         hits=np.take_along_axis(allowed,order,axis=1)
         hit_one=hits[:,0];hit_five=hits[:,:min(5,len(classes))].any(1)
         total+=len(selected);correct_one+=int(hit_one.sum());correct_five+=int(hit_five.sum())
@@ -77,4 +80,5 @@ def evaluate(model,rows,targets,indices,mean,scale,classes,*,prior=None,clean=No
     if observations is not None:result['observation_metrics']=observations.finish()
     result['label_retention']={key:measured.finish() for key,measured in labels.items()}
     if modes is not None:result['mode_validation']=modes.finish()
+    if readiness is not None:result[SUMMARY]=readiness.finish()
     return result

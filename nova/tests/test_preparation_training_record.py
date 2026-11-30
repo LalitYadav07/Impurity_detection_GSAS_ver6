@@ -34,6 +34,38 @@ def metadata(**values):
     result.update(values);return result
 
 
+def test_bound_selected_validation_readiness_keeps_native_scope(tmp_path):
+    from gpx_recipe.preparation import structural_validation_readiness as R
+    a=R.Accumulator([1,2],3);a.add([0,0,0],[[True,False],[False,True],[False,True]])
+    value=metadata(classes=[1,2],weights_sha256='a'*64,input_sha256='b'*64,
+        candidates=[dict(id='a'),dict(id='b')],candidate_groups={'a':1,'b':2},class_candidate_ids={'1':['a'],'2':['b']})
+    value['history'][1]['validation']={R.SUMMARY:a.finish()};value['validation_readiness']=R.record_from_model(value)
+    library,entry,seen,_=fixture(tmp_path,value);result=describe(library,entry)
+    assert 'predicted one class' in next(r['value']for r in result['rows']if r['label']=='Validation readiness')
+    assert 'native candidates remain available' in result['note']and result['status']=='complete'
+    assert seen==['entry/entry.json','entry/model.json']
+
+
+def test_legacy_validation_readiness_explicitly_unknown(tmp_path):
+    library,entry,_,_=fixture(tmp_path,metadata());result=describe(library,entry)
+    assert next(r['value']for r in result['rows']if r['label']=='Validation readiness')=='Validation readiness was not recorded for this model.'
+
+
+def test_forged_readiness_binding_does_not_break_training_panel(tmp_path):
+    from gpx_recipe.preparation import structural_validation_readiness as R
+    a=R.Accumulator([1,2],2);a.add([0,0],[[True,False],[False,True]])
+    value=metadata(classes=[1,2],weights_sha256='a'*64,input_sha256='b'*64,
+        candidates=[dict(id='a'),dict(id='b')],candidate_groups={'a':1,'b':2},class_candidate_ids={'1':['a'],'2':['b']})
+    value['history'][1]['validation']={R.SUMMARY:a.finish()};value['validation_readiness']=R.record_from_model(value)
+    value['validation_readiness']['binding']['weights_sha256']='c'*64
+    with pytest.raises(ValueError):R.describe(value)
+    library,entry,seen,_=fixture(tmp_path,value);result=describe(library,entry)
+    rows={r['label']:r['value']for r in result['rows']}
+    assert rows['Validation readiness']=='Validation readiness unavailable: saved report does not match this model'
+    assert rows['Completed epochs']=='3 of 3'and rows['Selected checkpoint']=='Epoch 2'
+    assert result['status']=='complete'and seen==['entry/entry.json','entry/model.json']
+
+
 @pytest.mark.parametrize('device,label',[('cuda','CUDA GPU'),('mps','Apple GPU (MPS)'),('cpu','CPU')])
 def test_recorded_device_and_completed_history_are_distinct_from_selected_checkpoint(tmp_path,device,label):
     library,entry,seen,_=fixture(tmp_path,metadata(training_device_transport=dict(

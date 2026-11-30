@@ -85,7 +85,13 @@ def describe(library,entry):
         dict(label='Selected checkpoint',value='Not recorded' if selected is None else f'Epoch {selected}'),
         dict(label='Trainer time',value='Not recorded' if seconds is None else _duration(seconds)),
         dict(label='Portable inference',value=portable)]
+    from gpx_recipe.preparation.structural_validation_readiness import describe as describe_readiness
+    try:readiness=describe_readiness(model)
+    except ValueError:
+        readiness=dict(reason='Validation readiness unavailable: saved report does not match this model')
+    rows.append(dict(label='Validation readiness',value=readiness['reason']))
     note='Values reported by the saved model. Trainer time excludes Galaxy queue, image startup and data transfer.'
+    note+=' Validation readiness describes a recorded limitation, not scientific qualification; all declared native candidates remain available.'
     if model.get('test') is not None:
         value=_accuracy_pair(model['test']);classes=model.get('classes')
         if classes is not None:

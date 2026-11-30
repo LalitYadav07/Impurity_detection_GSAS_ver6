@@ -27,7 +27,7 @@ def test_expected_source_cannot_shadow_installed_import(tmp_path):
     with pytest.raises(ValueError):sources(expected,expected,load)
 
 
-def junit(tmp_path,*,count=139,duplicate=False,bad=None):
+def junit(tmp_path,*,count=142,duplicate=False,bad=None):
     root=ET.Element('testsuites');suite=ET.SubElement(root,'testsuite')
     for i in range(count):
         row=ET.SubElement(suite,'testcase',classname=sorted(FOCUS)[i%3],name='test_'+str(i if not duplicate else i%3))
@@ -37,10 +37,10 @@ def junit(tmp_path,*,count=139,duplicate=False,bad=None):
 
 
 def test_focus_is_checked_without_repeating_existing_suite(tmp_path):
-    assert focused(junit(tmp_path))['passed']==139
+    assert focused(junit(tmp_path))['passed']==142
 
 
-@pytest.mark.parametrize('kwargs',[dict(count=138),dict(duplicate=True),dict(bad='skipped'),dict(bad='failure'),dict(bad='error')])
+@pytest.mark.parametrize('kwargs',[dict(count=141),dict(duplicate=True),dict(bad='skipped'),dict(bad='failure'),dict(bad='error')])
 def test_incomplete_or_nonpassing_focus_is_rejected(tmp_path,kwargs):
     with pytest.raises(ValueError):focused(junit(tmp_path,**kwargs))
 

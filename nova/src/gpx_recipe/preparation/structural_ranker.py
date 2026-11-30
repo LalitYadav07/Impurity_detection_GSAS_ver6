@@ -38,11 +38,12 @@ def network(class_count):
         nn.Dropout(.1), nn.Linear(64, class_count))
 
 
-def _score(logits, compatible):
+def _score(logits, compatible, *, _readiness=None):
     """A symmetry-ambiguous example accepts any of its compatible labels."""
     import torch
     order = logits.argsort(dim=1, descending=True)
     top = compatible.gather(1, order)
+    if _readiness is not None:_readiness.add(order[:,0].tolist(),compatible.tolist())
     loss = partial_set_terms(logits, compatible)
     return dict(top1=float(top[:, 0].float().mean()),
         top5=float(top[:, :min(5, logits.shape[1])].any(1).float().mean()),
@@ -50,18 +51,23 @@ def _score(logits, compatible):
 
 
 
-def _score_batches(model, rows, targets, indices, mean, scale):
+def _score_batches(model, rows, targets, indices, mean, scale, *, _classes=None):
     import torch
+    from .structural_validation_readiness import Accumulator,SUMMARY
+    readiness=None if _classes is None else Accumulator(_classes,len(indices))
     totals = dict(top1=0., top5=0., loss=0.); count = 0
     for selected, values in batches(rows, indices):
         logits = model(torch.from_numpy((values-mean)/scale))
-        result = _score(logits, torch.from_numpy(targets[selected]))
+        result = (_score(logits,torch.from_numpy(targets[selected])) if readiness is None else
+                  _score(logits,torch.from_numpy(targets[selected]),_readiness=readiness))
         for key in totals:
             totals[key] += result[key]*len(selected)
         count += len(selected)
     if not count:
         raise ValueError('Validation and test partitions must contain independent examples')
-    return {key: value/count for key, value in totals.items()}
+    result={key:value/count for key,value in totals.items()}
+    if readiness is not None:result[SUMMARY]=readiness.finish()
+    return result
 
 
 def _class_routes(classes, groups, supplied=None):
@@ -168,7 +174,7 @@ def train(cohort, destination, *, epochs=60, seed=89113, threads=4,_segment_seco
                 optimizer.zero_grad(set_to_none=True); objective.backward(); optimizer.step()
             model.eval()
             with torch.no_grad():
-                result = _score_batches(model, features, targets, validation_rows, mean, scale)
+                result = _score_batches(model, features, targets, validation_rows, mean, scale,_classes=classes.tolist())
             history.append(dict(epoch=epoch+1, validation=result))
             key = (-result['top5'], result['loss'])
             if best_key is None or key < best_key:
@@ -211,6 +217,9 @@ def train(cohort, destination, *, epochs=60, seed=89113, threads=4,_segment_seco
         original_examples=cohort['original_examples'], independent_groups=len(set(groups)),
         background_required=True, screening_qualified=False, scientific_result=False,
         seconds=time.monotonic()-began, history=history)
+    from .structural_validation_readiness import record_from_model
+    readiness=record_from_model(metadata)
+    if readiness is not None:metadata['validation_readiness']=readiness
     if len((json.dumps(metadata, indent=2, allow_nan=False)+'\n').encode()) > MAX_METADATA_BYTES:
         raise ValueError('Structural model metadata exceeds its portable reader budget')
     write_json(out/'model.json', metadata)

@@ -240,7 +240,7 @@ def train(cohort,destination,*,epochs=60,seed=89113,threads=4,_segment_seconds=N
                     evaluate(model,rows,targets,representatives,mean,scale,classes).items()
                     if key!='per_class'}
                 strong_recall['representatives']=len(representatives)
-                metrics=evaluate(model,rows,targets,validation_rows,mean,scale,classes,clean=clean,_mode_context=modes)
+                metrics=evaluate(model,rows,targets,validation_rows,mean,scale,classes,clean=clean,_mode_context=modes,_classification_summary=True)
                 eligible=epoch>=clean_epochs and visited[train_rows].all()
                 key=checkpoint_key(metrics)
                 if eligible and (best_key is None or key<best_key):
@@ -340,6 +340,9 @@ def train(cohort,destination,*,epochs=60,seed=89113,threads=4,_segment_seconds=N
             training_recovery=dict(identity=run_identity,warmup_completed_on_resume=warmup_done,
                 epochs_completed_on_resume=completed_epochs,
                 scope=backend.recovery_scope(engine.kind)))
+        from .structural_validation_readiness import record_from_model
+        readiness=record_from_model(metadata)
+        if readiness is not None:metadata['validation_readiness']=readiness
         if transport is not None:metadata['training_device_transport']=transport
         if 'partition_anchor' in cohort:metadata['partition_anchor']=cohort['partition_anchor']
         if 'mode_projection_coverage' in cohort:metadata['mode_projection_coverage']=cohort['mode_projection_coverage']
