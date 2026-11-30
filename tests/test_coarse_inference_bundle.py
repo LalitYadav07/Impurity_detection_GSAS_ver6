@@ -226,7 +226,7 @@ class TestBundle(unittest.TestCase):
 
     def test_public_mapping_extras_rejected_before_write(self):
         for field in ('input_contract','architecture','source_hashes','runtime'):
-            with self.subTest(field=field),tempfile.TemporaryDirectory()as d:
+            with tempfile.TemporaryDirectory()as d:
                 kwargs=public_kwargs();payload=public_payload(kwargs);kwargs[field]['optimizer']={'nested':'state'}
                 with self.assertRaises(ValueError):B.write_bundle(d,payload,**kwargs,
                     catalogues=[(descriptor(b'{}'),b'{}')],provenance={'source_owner_sha256':H})
@@ -236,7 +236,7 @@ class TestBundle(unittest.TestCase):
         changes=[('input_contract','q_edges',[False]*65),('architecture','head_kind',{'value':'bilinear'}),
             ('runtime','torch',{'version':'2.5.1'}),('source_hashes',B.__name__,{'sha256':H})]
         for field,key,value in changes:
-            with self.subTest(field=field),tempfile.TemporaryDirectory()as d:
+            with tempfile.TemporaryDirectory()as d:
                 kwargs=public_kwargs();payload=public_payload(kwargs);kwargs[field][key]=value
                 with self.assertRaises(ValueError):B.write_bundle(d,payload,**kwargs,
                     catalogues=[(descriptor(b'{}'),b'{}')],provenance={'source_owner_sha256':H})
@@ -244,7 +244,7 @@ class TestBundle(unittest.TestCase):
 
     def test_semantic_extra_state_exact_fields_and_types(self):
         for key,value in [('surprise',{}),('max_actions',True),('head_kind',{'value':'bilinear'})]:
-            with self.subTest(key=key),tempfile.TemporaryDirectory()as d:
+            with tempfile.TemporaryDirectory()as d:
                 kwargs=public_kwargs();payload=public_payload(kwargs);metadata=copy.deepcopy(dict(payload.metadata))
                 metadata['_extra_state'][key]=value;payload=B.ModelPayload(payload.arrays,metadata,H,H)
                 with self.assertRaises(ValueError):B.write_bundle(d,payload,**kwargs,
@@ -253,7 +253,7 @@ class TestBundle(unittest.TestCase):
 
     def test_read_revalidates_all_public_mappings(self):
         for field in ('input_contract','architecture','source_hashes','runtime','extra_state'):
-            with self.subTest(field=field),tempfile.TemporaryDirectory()as d:
+            with tempfile.TemporaryDirectory()as d:
                 bundle(d);p=Path(d,'manifest.json');record=json.loads(p.read_bytes())
                 if field=='extra_state':
                     metadata=K._unatom(record['model']['_extra_state']['metadata']);metadata['surprise']={}
