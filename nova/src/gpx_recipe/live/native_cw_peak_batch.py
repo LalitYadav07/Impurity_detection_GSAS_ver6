@@ -31,6 +31,20 @@ MIN_SIGMA = MIN_GAMMA = .001
 MIN_SHL = .002
 
 
+def _check_scalar_promotion():
+    """Require the original NumPy expression to match C's double product.
+
+    This checks the active arithmetic policy, not a NumPy version label. It
+    never changes that policy or casts the original production expression.
+    """
+    height=np.float64(2.3)
+    raw=np.array([.1,-2.,0.,.33333334],dtype=np.float32)
+    actual=height*raw
+    expected=np.multiply(height,raw,dtype=np.dtype('float64'))
+    if actual.dtype!=np.dtype('float64')or actual.tobytes()!=expected.tobytes():
+        raise BatchUnavailable('CW scalar promotion differs from the original double product; retain the original native path')
+
+
 def _hash_function(fn):
     try:return hashlib.sha256(inspect.getsource(fn).encode()).hexdigest()
     except (OSError,TypeError):return None
@@ -109,6 +123,7 @@ class NativeCWPeakBatch:
     def __init__(self,math):
         if threading.current_thread()is not threading.main_thread()or floating_state()!=DEFAULT_FLOATING:
             raise BatchUnavailable('CW batching needs owned main-thread arithmetic')
+        _check_scalar_promotion()
         self.math=math;self.driver=math.getPowderProfile
         self.powder,self.compiled,self.kernel,self.native_path,self.native_library,self.address=_bind_native(math)
         self.wrapper=self.powder.getFCJVoigt3;self.native_stamp=_stamp(self.native_path)
@@ -123,6 +138,7 @@ class NativeCWPeakBatch:
         self.pid=os.getpid();self.calls=0;self.rows=0;self.points=0;self._lock=threading.Lock()
 
     def _check(self):
+        _check_scalar_promotion()
         if (self.pid!=os.getpid()or threading.current_thread()is not threading.main_thread()
                 or floating_state()!=DEFAULT_FLOATING or self.math.getPowderProfile is not self.driver
                 or self.math.G2pwd is not self.powder or self.powder.pyd is not self.compiled
@@ -181,6 +197,7 @@ class NativeCWPeakBatch:
         if not self._lock.acquire(blocking=False):raise BatchUnavailable('Another CW batch owns this instance')
         try:
             offsets=np.empty(maximum,np.float32);values=np.empty(maximum,np.float32);points=ctypes.c_ssize_t()
+            self._check()
             code=self.function(self.address,len(records.heights),len(x),x,records.parameters,records.heights,
                 records.bounds,maximum,offsets,values,signal,ctypes.byref(points))
             self._check()

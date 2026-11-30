@@ -36,6 +36,9 @@ def make(monkeypatch,tmp_path):
     wrapper=lambda:None;driver=lambda:None;kernel=object();compiled=SimpleNamespace(pypsvfcjo=kernel)
     powder=SimpleNamespace(pyd=compiled,getFCJVoigt3=wrapper);math=SimpleNamespace(G2pwd=powder,getPowderProfile=driver)
     bridge=Bridge();lib=SimpleNamespace(native_peak_sum=bridge)
+    # This fixture substitutes a float64-only backend. Test the real active
+    # scalar policy separately; do not confuse this ABI mock with GSAS parity.
+    monkeypatch.setattr(m,'_check_scalar_promotion',lambda:None)
     monkeypatch.setattr(m,'floating_state',lambda:m.DEFAULT_FLOATING)
     monkeypatch.setattr(m,'_bind_native',lambda _: (powder,compiled,kernel,path,object(),123))
     monkeypatch.setattr(m,'_load',lambda:(lib,{'source_sha256':'a'*64},path))
@@ -179,3 +182,48 @@ def test_forged_subfloor_records_rejected_before_native(monkeypatch,tmp_path):
     forged=replace(r,parameters=a,identity=m._identity((a,r.heights,r.bounds,r.row_ids)))
     with pytest.raises(m.BatchUnavailable,match='floors'):batch.render(forged,x,scope=m.SCOPE)
     assert bridge.calls==0
+
+
+def test_actual_numpy_scalar_policy_matches_only_exact_double_product():
+    raw=np.array([.1,-2.,0.,.33333334],np.float32);height=np.float64(2.3)
+    original=height*raw;double=np.multiply(height,raw,dtype=np.dtype('float64'))
+    supported=original.dtype==np.dtype('float64')and original.tobytes()==double.tobytes()
+    if supported:assert m._check_scalar_promotion()is None
+    else:
+        with pytest.raises(m.BatchUnavailable,match='scalar promotion'):m._check_scalar_promotion()
+
+
+def test_double_dtype_alone_does_not_admit_wrong_products(monkeypatch):
+    class Changed(np.float64):
+        def __mul__(self,other):return np.asarray(super().__mul__(other),dtype='float64')+1
+    monkeypatch.setattr(m.np,'float64',Changed)
+    with pytest.raises(m.BatchUnavailable,match='double product'):m._check_scalar_promotion()
+
+
+def test_policy_failure_precedes_constructor_binding_and_profile_falls_back(monkeypatch):
+    def unavailable():raise m.BatchUnavailable('scalar promotion unsupported')
+    monkeypatch.setattr(m,'_check_scalar_promotion',unavailable)
+    monkeypatch.setattr(m,'floating_state',lambda:m.DEFAULT_FLOATING)
+    monkeypatch.setattr(m,'_bind_native',lambda _:pytest.fail('Native binding must remain untouched'))
+    with pytest.raises(m.BatchUnavailable,match='scalar promotion'):m.NativeCWPeakBatch(object())
+    assert m.for_profile(object())is None
+
+
+def test_policy_is_rechecked_before_render(monkeypatch,tmp_path):
+    x,p,h,b,ids=fixture();batch,bridge,_=make(monkeypatch,tmp_path)
+    def unavailable():raise m.BatchUnavailable('scalar promotion changed')
+    monkeypatch.setattr(m,'_check_scalar_promotion',unavailable)
+    with pytest.raises(m.BatchUnavailable,match='scalar promotion'):batch.render(m.prepare_records(p,h,b,ids),x,scope=m.SCOPE)
+    assert bridge.calls==0
+
+
+def test_late_policy_change_is_rejected_immediately_before_native_call(monkeypatch,tmp_path):
+    x,p,h,b,ids=fixture();batch,bridge,_=make(monkeypatch,tmp_path);released=[]
+    class Lock:
+        def acquire(self,blocking):
+            def unavailable():raise m.BatchUnavailable('scalar promotion changed')
+            monkeypatch.setattr(m,'_check_scalar_promotion',unavailable);return True
+        def release(self):released.append(True)
+    batch._lock=Lock()
+    with pytest.raises(m.BatchUnavailable,match='scalar promotion'):batch.render(m.prepare_records(p,h,b,ids),x,scope=m.SCOPE)
+    assert bridge.calls==0 and released==[True]
