@@ -203,6 +203,28 @@ def _map_cursor_geometry(scan_count, height):
             "cursor_height": max(0, scan_count - 1) * pitch}
 
 
+def _map_row_label(scan, order_by):
+    """Bound the axis label; keep the complete identity in the heat-map hover."""
+    full = scan_label(scan)
+    condition = _condition_label(scan, order_by)
+    if condition != "Condition unavailable":
+        full += " · " + condition
+    number = scan.get("run_number")
+    label = f"Run {number}" if number is not None else scan_label(scan)
+    label = re.sub(r"^Exp\s+\d+\s*·\s*", "", label)
+    label = re.sub(r"\s*·\s*bank\s+[^·]+$", "", label)
+    if condition != "Condition unavailable":
+        compact = re.sub(r"\s+(?:measured|reviewed mapping|in run title)\b.*$", "", condition)
+        if "in run title" in condition:
+            compact += " [title]"
+        elif "reviewed mapping" in condition:
+            compact += " [mapped]"
+        label += " · " + compact
+    if len(label) > 30:
+        label = label[:29] + "…"
+    return label, full
+
+
 def _evolution_figure(view_rows, patterns, scans, selected_id, current, earlier, *,
                       selected_types, selected_event=-1, scale="linear",
                       palette="Turbo", zoom=None, revision=0, series="",
@@ -218,9 +240,11 @@ def _evolution_figure(view_rows, patterns, scans, selected_id, current, earlier,
         raw, scale, color_limits)
     reference_high = color_limits[1] if color_limits is not None else np.inf
     saturated = int(np.count_nonzero(np.isfinite(raw) & (raw > reference_high)))
-    raw_hover = [[f"{value:.5g}" if np.isfinite(value) else ""
-                  for value in row] for row in raw]
     count = len(view_rows)
+    row_labels = [_map_row_label(scans[row["run_id"]], order_by) for row in view_rows]
+    raw_hover = [[f"{row_labels[index][1]}<br>Measured intensity={value:.5g}"
+                  if np.isfinite(value) else "" for value in row]
+                 for index, row in enumerate(raw)]
     row_heights = _map_row_heights(count)
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True,
                         row_heights=row_heights, vertical_spacing=.045)
@@ -244,7 +268,7 @@ def _evolution_figure(view_rows, patterns, scans, selected_id, current, earlier,
         hoverongaps=False, showscale=True, connectgaps=False, zsmooth=False,
         meta={**identity, "run_ids": [row["run_id"] for row in view_rows],
               "display_binning": "maximum of native samples in fully observed cells; partial cells blank"},
-        hovertemplate="Sorted row %{y}<br>x=%{x:.5g}<br>Measured intensity=%{text}<extra></extra>",
+        hovertemplate="%{text}<br>x=%{x:.5g}<extra></extra>",
         colorbar={"orientation": "v", "x": 1.01,
                   "y": row_heights[1] * (1 - .045) / 2,
                   "len": min(.52, row_heights[1] * (1 - .045) * .86),
@@ -304,26 +328,17 @@ def _evolution_figure(view_rows, patterns, scans, selected_id, current, earlier,
     if selected_position is not None:
         tick_indices.add(selected_position)
     tick_indices = sorted(tick_indices)
-    tick_labels = []
-    for index in tick_indices:
-        scan = scans[view_rows[index]["run_id"]]
-        condition = _condition_label(scan, order_by)
-        label = re.sub(r"^Exp\s+\d+\s*·\s*", "", scan_label(scan))
-        # The selected series already identifies the bank. Repeating it and
-        # the full missing-condition notice clips the run number at the left.
-        label = re.sub(r"\s*·\s*bank\s+[^·]+$", "", label)
-        if condition != "Condition unavailable":
-            label += " · " + condition.replace("Temperature ", "").replace(" measured", "")
-        tick_labels.append(label)
+    tick_labels = [row_labels[index][0] for index in tick_indices]
     fig.update_yaxes(title_text="Measured intensity", row=1, col=1)
     row_axis = 'Temperature order' if order_by == 'temperature' else order_label
     fig.update_yaxes(title_text=row_axis, tickmode="array",
                      tickvals=tick_indices, ticktext=tick_labels,
-                     range=[count - .5, -.5], fixedrange=True, row=2, col=1)
+                     range=[count - .5, -.5], fixedrange=True,
+                     automargin="left", title_standoff=10, tickfont={"size": 11}, row=2, col=1)
     fig.update_xaxes(title_text=COORDINATES.get(current.scope.coordinate,
                                                current.scope.coordinate), row=2, col=1)
     fig.update_layout(template="plotly_white", height=height,
-                      margin={"l": 170, "r": 90, "t": 25, "b": 82, "autoexpand": False},
+                      margin={"l": 190, "r": 90, "t": 25, "b": 82, "autoexpand": False},
                       hovermode="closest", barmode="overlay", dragmode="zoom",
                       legend={"orientation": "h", "y": 1.005, "yanchor": "bottom"},
                       uirevision=f"{series}:{revision}")

@@ -3,7 +3,8 @@
 Run from any directory: python nova/tools/build_user_guide.py
 To add a reviewed UI capture to a task, use e.g.:
   --capture current-live-setup /path/to/capture.png
-  --capture-context "Local 0.6.31 UI fixture; no scientific jobs."
+  --capture-version 0.7.69 --capture-date 2026-11-30
+  --capture-context "Fresh NDIP-test interface; no new fit submitted."
 Capture IDs current-<task-id> override that task's historical image or diagram.
 Original image bytes, date, version and context are retained in the manifest.
 """
@@ -255,12 +256,15 @@ def visual(task: dict, captures: dict, version: str) -> str:
     if capture_id:
         shot = captures[capture_id]
         historical_example = shot["role"] == "historical_example"
-        older_interface = shot["application_version"] != version
+        # Same-day captures of the immediately preceding interface are retained
+        # for this documentation patch; always show their actual version.
+        recent_interface = shot["role"] == "interface" and shot["captured"] == DATE
+        older_interface = shot["application_version"] != version and not recent_interface
         historical = historical_example or older_interface
         label = ("Historical example" if historical_example else
                  "Earlier interface" if older_interface else "Interface capture") + " · app " + shot["application_version"]
         guidance = "Follow the current control names in the steps; this recorded layout is older." if historical else ""
-        alt = task["title"] if is_current_override else task.get("alt", task["title"])
+        alt = task.get("current_alt", task["title"]) if is_current_override else task.get("alt", task["title"])
         return f'''<figure class="screen task-visual">
 <button class="zoom" type="button" data-zoom="{e(shot['path'])}" aria-label="Enlarge: {e(alt)}"><img src="{e(shot['path'])}" alt="{e(alt)}" data-capture="{e(capture_id)}" data-capture-version="{e(shot['application_version'])}" loading="lazy"></button>
 <figcaption><span class="capture-badge{' historical' if historical else ''}">{e(label)}</span><br>{e(shot['captured'])} · {e(shot['context'])}<span class="screen-context">{e(guidance)} <span class="zoom-hint">Click to enlarge; Escape closes the image.</span></span></figcaption></figure>'''
@@ -291,7 +295,8 @@ def build(root: Path) -> dict:
         if task.get("extra_shots"):
             images = "".join(visual(dict(id=shot, title=alt, alt=alt, shot=shot), captures, version)
                              for shot, alt in task["extra_shots"])
-            details += '<details><summary>See Live panel and launch-form examples</summary><div class="extra-shots">' + images + '</div></details>'
+            extra_title = task.get("extra_shots_title", "See more interface examples")
+            details += '<details><summary>' + e(extra_title) + '</summary><div class="extra-shots">' + images + '</div></details>'
         prompt = ""
         if task.get("prompt"):
             prompt = f'<div class="prompt"><div class="prompt-head"><strong>Example text to adapt</strong><button type="button" data-copy="prompt-{e(task["id"])}">Copy example</button></div><pre id="prompt-{e(task["id"])}">{e(task["prompt"])}</pre><p>{e(task["prompt_note"])}</p></div>'
@@ -312,7 +317,7 @@ def build(root: Path) -> dict:
 <div class="shell"><aside class="sidebar"><label for="task-search">Find a task or control</label><input id="task-search" type="search" placeholder="Try profile, restore, error bars…" aria-controls="main"><a class="utility" href="#first-result">First result · five steps</a><a class="utility" href="#workspace-map">Tab map</a><nav aria-label="Guide tasks">{''.join(nav)}</nav>{planner_link}<a class="utility" href="#terms">Terms used in the app</a><a class="utility" href="#downloads">Example files</a><a class="utility" href="#help">Troubleshooting</a><a class="utility" href="reference-0.4.34.html">Archived AGES walkthrough</a><p class="nav-note">Keep your RADAR-PD session open while reading. This guide opens in a separate tab.</p></aside>
 <main id="main"><section class="intro"><p class="kicker">From your data to an inspected result</p><h1>Start with one result.<br>Then follow your experiment.</h1><p class="lead">Choose your starting point, check the inputs, and inspect the fit. Refinement and model searches are optional next steps.</p>
 <div class="routes">{planner_route}<a class="route" href="#live-setup"><strong>I have an IPTS</strong><span>Use Live and the guided setup. Existing scans work too.</span></a><a class="route" href="#single-pattern"><strong>I have a diffraction file</strong><span>Use Single pattern with a matching profile and candidate library.</span></a><a class="route" href="#recover"><strong>I have saved work</strong><span>Restore results or a stopped watch from the same Galaxy History.</span></a></div>
-<p class="scope-note">The steps describe application {e(version)}. Screenshots carry their own version and date: use the current control names when an older example differs. The archived AGES walkthrough is a worked example, not a required setup for your experiment.</p></section>
+<p class="scope-note">The steps describe application {e(version)}. The new interface screenshots were captured in app 0.7.69 on 2026-11-30, before this guide and label update; their actual capture version is shown. Populated screens recover the recorded public AGES example, not a new benchmark. Older screenshots retain their own version and date. The archived AGES walkthrough is a worked example, not a required setup for your experiment.</p></section>
 {onboarding()}
 <p id="search-status" class="search-status" role="status" aria-live="polite"></p><p id="search-empty" class="empty" hidden>No matching task. Try a visible control name or clear the search.</p>
 {''.join(cards)}

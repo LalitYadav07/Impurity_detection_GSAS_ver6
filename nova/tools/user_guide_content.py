@@ -6,6 +6,7 @@ an example, not current-version scientific validation or universal settings.
 
 TASKS = [
     dict(id="start", group="Start here", title="Open the workspace and choose your path",
+         current_alt='Fresh analysis workspace showing Single pattern and Live choices, Experiment Planner, Experiment preparation, User guide and connection status.',
          purpose="Use one Galaxy History for the experiment you want to keep together.",
          shot="workspace-031", alt="The empty RADAR-PD 0.6.31 workspace with Single pattern and Live choices.",
          steps=[
@@ -15,13 +16,18 @@ TASKS = [
              "If this History already contains your work, go to <a href=\"#recover\">Reopen saved work</a> before starting another analysis."
          ],
          expected="The setup matches your source: Live offers an experiment selection; Single pattern offers file inputs. Neither choice starts a scientific job.",
-         extra_shots=[("live-panel-031", "The current empty Live panel, including Guided Live setup and saved-watch recovery."),
-                      ("launch-031", "The 0.6.31 NDIP launch form with its optional credential groups.")],
+         extra_shots_title="See the NDIP launch form and setup assistant",
+         extra_shots=[("ndip-launch-069", "NDIP-test launch form for app 0.7.69, including Run Tool and optional service access."),
+                      ("current-live-setup", "The Live setup assistant asks for the beamline, IPTS and reduced-data folder.")],
          details=[("Before launching: optional service access",
                    "Ordinary phase analysis needs neither optional service. NDIP may provide shared Illumine and Bilbao access automatically. If a service is unavailable, review the session notice and the launch form’s optional <b>ORNL Illumine</b> and <b>Bilbao Crystallographic Server</b> credential groups. Do not put keys in CIFs, configurations or preparation libraries. A guided form answer does not itself need a model call. A changed launch credential applies to a new session.")]),
     dict(id="prepare-experiment", group="Before measurement", title="Prepare reusable model calculations before beamtime",
+         current_alt='New preparation page with nuclear parent CIF and instrument-profile upload controls; no measured scan is required.',
          purpose="Start with a nuclear CIF and instrument profiles; measured scans are not required.",
          diagram="preparation",
+         extra_shots_title="See bank-profile controls and library recovery",
+         extra_shots=[("preparation-profile-controls", "Bank name, profile block, profile type and parent/profile inspection controls; no input has been submitted."),
+                      ("preparation-library-recovery", "Libraries and recovery shows saved-library selection, entry filters and per-entry status; this clean History has no entries yet.")],
          steps=[
              "Click <b>Experiment preparation</b> in the workspace header. In <b>New preparation</b>, add the <b>Nuclear parent CIF</b> and each bank’s reviewed <b>GSAS-II instrument profile</b>. Review its profile block, type, expected range and reference grid; click <b>Add bank context</b>, then <b>Inspect parent and profiles</b>.",
              "After the inspection finishes, select the banks and finite parent-basis k scope. Choose magnetic or structural models. For magnetism, review sites, ionic form factors, g and moment bounds; for structure, review the order-parameter scope and construction limits. Click <b>Discover model families</b>, inspect the counts, then <b>Prepare selected models</b>.",
@@ -31,7 +37,7 @@ TASKS = [
          details=[("Which structural model am I using?",
                    "Installing a new RADAR-PD version updates the software; it does not retrain your saved libraries or replace their learned weights. New structural preparation trains a model for its selected parent, banks and candidate scope. Recovering or importing a library uses its saved model and checks compatibility with the current software and inputs. This ranker is separate from the U-Net that highlights pattern changes in Transition tracking."),
                   ("What variation is included in training?",
-                   "Standard structural preparation uses 64 independent distortion/lattice trajectories per model and bank, additional signed mode and cell controls, and three synthetic noise/background variants per clean pattern. Normal training defaults to 60 epochs; a short two-epoch deployment test is not the standard scientific training run. The model reads three curves: reference, current and their difference. These simulations do not automatically include a sample can, minority phases, parent/product coexistence or a distribution of instrumental and sample broadening. Masked bins are respected when comparing measured curves, but random masking is not a standard training augmentation."),
+                   "Standard structural preparation uses 64 independent distortion/lattice trajectories per model and bank, additional signed mode and cell controls, and three synthetic noise/background variants per clean pattern. Normal training defaults to 60 epochs; check the actual completed count and selected checkpoint in <b>Training record</b>. A short test run may not produce a useful model. The model reads three curves: reference, current and their difference. These simulations do not automatically include a sample can, minority phases, parent/product coexistence or a distribution of instrumental and sample broadening. Masked bins are respected when comparing measured curves, but random masking is not a standard training augmentation."),
                   ("What is reused when scans arrive?",
                    "Symmetry/model construction and compatible physical calculations can be reused. The actual nuclear structure, cell, bank, profile and grid are checked before use. Changing the starting GPX, reference, histogram or k clears the previous compatibility notice; discover candidates for the new context before building a plan. Changed dependencies are rendered or rebuilt automatically; counts, variances, scores and fitted uncertainties are new for every observation. Structural starting curves do not replace the subsequent nonlinear fit. Preparation does not guarantee a seconds-long complete search."),
                   ("How are allocated CPUs used?",
@@ -51,6 +57,7 @@ TASKS = [
                   ("X-ray powder correction in 0.7.68",
                    "X-ray powder calculations now average the intensities of Friedel-related reflections and use matching derivatives for off-diagonal anisotropic displacement parameters. Saved calculations must match the corrected native implementation before reuse. This correction does not add general X-ray preparation or machine-learning support, and it does not introduce a new trained model.")]),
     dict(id="live-setup", group="First Live result", title="Let the setup assistant guide your first series",
+         current_alt='Live setup assistant with beamline, experiment IPTS, reduced-data folder and Find samples and banks controls.',
          purpose="Start with a known sample and a small selection you can inspect.",
          shot="launch-031", alt="The 0.6.31 NDIP launch form describing experiment setup, analysis, and optional refinement.",
          steps=[
@@ -66,6 +73,7 @@ TASKS = [
                   ("Beamline-specific choices",
                    "POWGEN can match supported profiles per run; review the detected wavelength and source bank. NOMAD requires a reviewed supplied profile and physical-bank mapping. Changing a NOMAD or SNAP experiment, reduction folder, source bank or profile clears the profile acknowledgement: review the new pairing again. HB-2A and SNAP retain preview status and additional normalization/profile checks. Follow the notices for your selected source; do not copy another instrument’s profile.")]),
     dict(id="inputs", group="First Live result", title="Choose structures, chemistry and a matching profile",
+         current_alt='Live candidate-structure controls for the allowed candidate library and optional known main phase.',
          purpose="Give the search the structures and instrument description it is allowed to use.",
          shot="07-two-cif-input", alt="Historical AGES example adding two CIF structures to a small candidate library.",
          steps=[
@@ -86,6 +94,7 @@ TASKS = [
                   ("Full, Rapid and background choices",
                    "<b>Balanced discovery</b> is a useful first setup goal. <b>Rapid hypotheses</b> ranks bounded alternatives and refines a selected number; inspect which hypotheses received a final refinement. A background suggestion is an aid to review, not an automatic scientific acceptance. Increasing search effort cannot fix the wrong data or instrument profile.")]),
     dict(id="check", group="First Live result", title="Check the setup, then test one scan",
+         current_alt='Review and start section with disabled Check experiment and inputs and Test latest scan controls, read-only source disclosure, and missing-input guidance.',
          purpose="Catch a wrong selection or profile before processing a series.",
          shot="11-preflight-cohort", alt="Historical AGES preflight showing selected scans and separate bank analyses.",
          steps=[
@@ -99,6 +108,7 @@ TASKS = [
                   ("Analyzing a single file instead",
                    "Choose <b>Single pattern</b>. Work through <b>Measurement Type</b>, <b>Candidate Library</b>, <b>Data Collection</b> and the analysis settings. The pattern, profile and optional main-phase CIF can each come from different sources. Select the correct pattern geometry and units, then review the settings before <b>Run analysis on NDIP</b>. Reopen its result through <b>Open Previous Run</b>. The Live assistant is not required for this path.")]),
     dict(id="monitor", group="First Live result", title="Start the series and follow its queue",
+         current_alt='Restored stopped public AGES watch with 17 completed scans, two tracked phases and Refresh saved results.',
          purpose="Separate preparation and waiting from completed scientific results.",
          shot="15-watch-live-queue", alt="Historical AGES Live queue while analyses are submitted and collected.",
          steps=[
@@ -112,6 +122,7 @@ TASKS = [
                   ("A failed or paused item",
                    "Read the item’s full activity and the associated Galaxy job. A failed input transfer differs from a scientific failure, and a paused Galaxy job differs from stopping the Live watch. Retry the indicated failed operation after resolving its cause; do not launch a duplicate series to repair a single item.")]),
     dict(id="fit", group="Read the results", title="Inspect one fit before trusting a trend",
+         current_alt='Expanded recorded AGES fit with observed and calculated curves, residuals, and MgO and Al2O3 Bragg markers.',
          purpose="Check that the fitted model explains the measured pattern.",
          shot="37-original-radar-fit", alt="Historical two-phase AGES fit with observed/calculated curves, residual and Bragg ticks.",
          steps=[
@@ -125,6 +136,7 @@ TASKS = [
                   ("Reading Rwp and phase fractions",
                    "A smaller Rwp is useful only for a comparable data domain and weighting. It does not establish a unique structure. Fractions describe the fitted crystalline model; missing phases, amorphous material, texture or calibration errors can affect interpretation. A completed job can still need scientific review.")]),
     dict(id="trends", group="Read the results", title="Plot phases, lattice changes and error bars",
+         current_alt='Recorded AGES phase-fraction trend against sample temperature with selected-scan information and phase values.',
          purpose="Keep every plotted value tied to its scan, units and source refinement.",
          shot="34b-relative-lattice-temperature", alt="Historical AGES relative lattice changes plotted against reviewed temperature.",
          steps=[
@@ -140,11 +152,12 @@ TASKS = [
                   ("The historical temperature example",
                    "The <a href=\"inputs/reviewed-temperature-axis.csv\" download>reviewed AGES mapping</a> corrects that recorded cohort only. Use exact run IDs and an explicit, reviewed source for your own mapping. Relative lattice change needs a stated reference; it is not an absolute thermometer.")]),
     dict(id="transitions", group="Read the results", title="Follow measured changes across scans",
+         current_alt='Full-Q U-Net experimental feature-review controls, compared AGES scans and uncalibrated change scores.',
          purpose="Use the map to locate evidence, then inspect the compared curves.",
          shot="39-pattern-map-ribbon", alt="Historical AGES diffraction map with a selected-scan ribbon and boundary candidates.",
          steps=[
              "Open <b>Transition tracking</b>. Under <b>Transition evidence</b>, choose <b>Boundary indicators (legacy)</b> for the boundary-indicator view or <b>Full-Q U-Net (experimental)</b> for learned pattern-feature overlays. Choose one <b>Sample / bank / reduction series</b> and <b>Inspect scan</b>.",
-             "Review <b>Indicators used for boundaries</b>, <b>Indicators required</b> and <b>Boundary comparison</b>. Expand <b>Map display</b> to choose the diffraction coordinate and intensity display.",
+             "For <b>Full-Q U-Net (experimental)</b>, choose <b>Arrange scans by</b>, <b>Direction</b> and <b>Compare each scan with</b>, then review <b>U-Net feature overlays</b>, <b>Heat-map color scale</b>, <b>Palette</b> and <b>Scans in map</b>. For <b>Boundary indicators (legacy)</b>, review <b>Indicators used for boundaries</b>, <b>Indicators required</b> and <b>Boundary comparison</b>; expand <b>Map display</b> for its display settings.",
              "Select a scan on the map or history, inspect the linked ribbon and compared curves, and open its RADAR-PD fit when available. Use <b>Expand map</b> and <b>Reset zoom</b> as needed."
          ],
          expected="The selected scan and map agree. Boundary candidates describe the selected comparison rule; recurring symbols are pattern groups, not chemical phase labels.",
@@ -153,8 +166,11 @@ TASKS = [
                   ("Why can a feature have no box?",
                    "A global quantity such as Rwp cannot locate a peak region. Unsupported coverage, changed banks or uncertain conditions may prevent comparison. Review the evidence and profile before interpreting a boundary as a physical transition.")]),
     dict(id="refine", group="Optional: refine further", title="Build, review and run a refinement recipe",
+         current_alt='Recipe workspace showing the selected saved AGES scan, finite execution scope and four-stage review.',
          purpose="Make a controlled change to published GPXs while keeping the original results.",
          shot="23-review-stages", alt="Historical AGES refinement-stage review; current controls add guided and expert setup choices.",
+         extra_shots_title="See the complete recorded recipe stages",
+         extra_shots=[("recipe-stages-current", "Recorded AGES recipe showing background/scales, cells, named atom positions and bounded Al1 Uiso stages; review the complete free set before approval.")],
          steps=[
              "Open <b>Refinement → Recipe</b> and <b>Refresh projects</b>. Select the experiment, <b>Apply recipe to</b> scope, banks and a <b>Representative GPX</b>. Click <b>Inspect starting model</b>. Expand <b>Phases and atom labels</b> to check atom names and allowed position changes; hover over a shortened phase name to read it in full.",
              "Choose <b>Recipe setup</b>: <b>Guided recipes</b> asks structured questions; use <b>Start / restart guided setup</b>, <b>Use this answer</b> and <b>Build and check recipe</b>. <b>Expert request</b> accepts a bounded request and <b>Generate recipe</b>.",
@@ -173,6 +189,7 @@ TASKS = [
                   ("If a stage stops or needs attention",
                    "In Expert request, describe whether a rejected stage should stop the recipe or restore the preceding checkpoint and continue independent stages. <b>If a stage fails scientific checks</b> displays that choice; editing this control overrides the request. Review this policy and the declared stage dependencies before approval. Technical errors and invalid parameter changes still stop the job. Rejected values are discarded; dependent stages are skipped. Earlier verified GPXs remain selectable in Model exploration and <b>Stage for trends</b>. Retained stages carry their review notices. Use <b>Retry transport</b> only for an indicated transport problem.")]),
     dict(id="refined-results", group="Optional: refine further", title="Compare stages and preserve the native project",
+         current_alt='Recorded AGES refinement result with stage and histogram selectors, unavailable convergence evidence and a weakly constrained Al1 Uiso warning.',
          purpose="Assess what changed, including parameters that remain weakly determined.",
          shot="43-parameter-uncertainties", alt="Historical AGES parameter table showing refined values and conditional uncertainties.",
          steps=[
@@ -186,6 +203,7 @@ TASKS = [
                   ("Opening and saving in the hosted desktop",
                    "A queued desktop is waiting for allocation. A running job can still be starting the container or loading its project; wait for <b>Open current GSAS-II desktop</b> instead of launching another copy. In GSAS-II use <b>File → Save project</b> to preserve the working copy. Save CIFs, plots or tables into the visible <b>Exports</b> folder so they return to Galaxy. Use <b>File → Exit</b> and save when prompted; the original input GPX remains separate.")]),
     dict(id="models", group="Optional: model research", title="Explore magnetic or structural alternatives",
+         current_alt='Model exploration controls with a saved AGES starting GPX, Inspect exact parent and prepared-calculation selection.',
          purpose="Compare a reviewed finite hypothesis set from an exact parent GPX.",
          diagram="models",
          steps=[
@@ -215,15 +233,18 @@ TASKS = [
                   ("Advanced magnetic optimizer choice",
                    "<b>Fast checked optimizer · fixed nuclear model</b> supports commensurate k, symmetry-allowed components and one neutron histogram. It reuses a checked native quadratic model across starts and verifies results against GSAS-II. It does not supply native covariance error bars. <b>GSAS-II Hessian</b> remains available. Both require a scientifically reviewed nuclear baseline; unsupported inputs stop with a reason.")]),
     dict(id="live-acquisition", group="Optional: model research", title="Inspect a POWGEN acquisition in progress",
+         current_alt='Live acquisition with no connected source or assessed fit; source refresh and magnetic reference controls remain available.',
          purpose="Use provisional WebMON snapshots with explicit reference assumptions.",
          diagram="webmon",
+         extra_shots_title="See where to open Live acquisition",
+         extra_shots=[("live-acquisition-navigation", "Live acquisition is beside Results, Transition tracking and Refinement in the restored Live workspace.")],
          steps=[
              "For a saved POWGEN watch, open <b>Live acquisition</b>. Select <b>Viewed scan</b> or <b>Follow latest matching scan</b>, then <b>Refresh source</b>. This reads snapshots; it does not start the completed-scan analysis queue.",
              "Choose <b>Live analysis</b>: magnetic or structural models. Load a published nuclear GPX, inspect its original fit, and review the producer’s physical bank, conversion and normalization. For magnetism, expand <b>Review nuclear reference &amp; magnetic assumptions</b>, set/discover candidates in Refinement, then <b>Prepare reviewed live models in Galaxy</b>.",
              "For magnetism, review the exact reference and bounds before <b>Start magnetic analysis</b>; <b>Analyze updates for this run</b> follows revisions. For structure, use <b>Set structural models in Refinement</b>, build and approve the finite plan, return here and <b>Use approved structural plan</b>. Choose <b>Fit current structural snapshot</b> once or <b>Follow structural updates for this run</b>.",
              "Live structural analysis uses the reviewed plan and compatible preparation already selected. It does not train a new model or expand the k-vector scope for each update. If the sample, bank, profile or intended scope changes, prepare and review the corresponding setup before continuing."
          ],
-         expected="The display identifies the viewed run, analyzed run and input revision. Fits and moment intervals are conditional on the reviewed fixed nuclear reference.",
+         expected="The display identifies the viewed run, analyzed run and input revision, and retains the reviewed reference and model assumptions. Magnetic fits and moment intervals are conditional on the fixed nuclear reference; structural results retain their optimization and scientific-review status.",
          details=[("Availability and interpretation",
                    "This tab is available only for POWGEN when the deployment configures its WebMON source. The GPX instrument constants alone do not validate WebMON’s producer mapping. A changed revision can make a displayed result stale. Browsing a new scan does not move an already pinned analysis. Updates replace the likelihood for a cumulative snapshot; they are not independent extra observations."),
                   ("Structural snapshots and recovery",
@@ -231,6 +252,7 @@ TASKS = [
                   ("No automatic counting decision",
                    "Review <b>Scientific use</b> and reference-quality notices. Conditional moment intervals and credible envelopes do not establish absolute accuracy, and the current workflow does not recommend when to stop counting. <b>Review completed analyses in this workspace</b> reloads an indexed result; Galaxy retains published bundles after the viewer closes.")]),
     dict(id="recover", group="Save and recover", title="Reopen saved work without duplicating jobs",
+         current_alt='Restored stopped AGES watch with retained results and missing-monitor-setting review controls.',
          purpose="Recover a watch, a result or a model campaign through its saved record.",
          diagram="recovery",
          steps=[
@@ -247,6 +269,7 @@ TASKS = [
                   ("Connection closed or Page not available",
                    "First return to the NDIP home page: keep the same site address and remove the interactive path after the host name. Open the running app from NDIP if it is still listed; the viewer may still be alive even when refreshing its old page does not help. If no running app is available, return to the same Galaxy History and launch a new RADAR-PD viewer, then recover its published records and inspect ongoing jobs before resuming. The old interactive URL is not a permanent report; saved artifacts are the durable record.")]),
     dict(id="contact", group="Save and recover", title="Contact the developer",
+         current_alt='Contact developer dialog with category, message, optional reply contact, screenshot attachment and private-send controls.',
          purpose="Send a question, bug report, feature request or message without sharing your experiment History.",
          diagram="contact",
          steps=["Click <b>Contact developer</b> immediately left of <b>End session</b>.",
@@ -256,6 +279,7 @@ TASKS = [
          details=[("What accompanies a report", "Only your text, chosen images, optional reply contact, Galaxy username/email, application version and current view. Keys, logs, configurations and scientific arrays are not automatically attached. Screenshot metadata is removed."),
                   ("Find the report later", "The report remains in Galaxy after End session. Developers open Histories shared with me; reporters retain their own report History. Download a draft before closing a session if delivery has not been confirmed.")]),
     dict(id="finish", group="Save and recover", title="Save, clear or end the session deliberately",
+         current_alt='End-session confirmation explaining that submitted Galaxy jobs continue, with Keep working and End session actions.',
          purpose="Keep the scientific record and stop only the work you intend to stop.",
          shot="51-end-session-dialog", alt="Historical confirmation dialog for ending an interactive RADAR-PD session.",
          steps=[

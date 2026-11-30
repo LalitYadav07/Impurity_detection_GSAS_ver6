@@ -385,17 +385,17 @@
     "role": "interface"
   },
   "current-start": {
-    "path": "assets/0476ffea749a0cee90d1.jpg",
+    "path": "assets/0654d77cef0e20478ffa.jpg",
     "application_version": "0.7.69",
     "captured": "2026-11-30",
-    "context": "Empty NDIP-test 0.7.69 workspace captured during release acceptance; no experiment or private scientific result is shown.",
+    "context": "Fresh 0.7.69 NDIP-test interface in a clean documentation History on 2026-11-30. Empty setup or review controls; no new fit or report submitted.",
     "role": "interface"
   },
   "current-live-setup": {
-    "path": "assets/02d7dae857bfce79553f.jpg",
-    "application_version": "0.6.31",
-    "captured": "2026-11-03",
-    "context": "Fresh 0.6.31 NDIP-test session; empty setup and no scientific analyses.",
+    "path": "assets/878aa2603ccde1e47746.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "Fresh 0.7.69 NDIP-test interface in a clean documentation History on 2026-11-30. Empty setup or review controls; no new fit or report submitted.",
     "role": "interface"
   },
   "live-panel-031": {
@@ -406,10 +406,10 @@
     "role": "interface"
   },
   "current-contact": {
-    "path": "assets/10883fd7bce6ca439a1d.jpg",
-    "application_version": "0.6.46",
-    "captured": "2026-11-04",
-    "context": "Local 0.6.46 interface acceptance test. Example message and generated test image only; no experiment data or delivery performed.",
+    "path": "assets/675978f5a641d5e45ad6.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "Fresh 0.7.69 NDIP-test interface in a clean documentation History on 2026-11-30. Empty setup or review controls; no new fit or report submitted.",
     "role": "interface"
   },
   "archive-current-start-9bf4bedcf48877ccf4de": {
@@ -417,6 +417,160 @@
     "application_version": "0.6.31",
     "captured": "2026-11-03",
     "context": "Fresh 0.6.31 NDIP-test session; empty setup and no scientific analyses.",
+    "role": "interface"
+  },
+  "archive-current-start-0476ffea749a0cee90d1": {
+    "path": "assets/0476ffea749a0cee90d1.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "Empty NDIP-test 0.7.69 workspace captured during release acceptance; no experiment or private scientific result is shown.",
+    "role": "interface"
+  },
+  "archive-current-live-setup-02d7dae857bfce79553f": {
+    "path": "assets/02d7dae857bfce79553f.jpg",
+    "application_version": "0.6.31",
+    "captured": "2026-11-03",
+    "context": "Fresh 0.6.31 NDIP-test session; empty setup and no scientific analyses.",
+    "role": "interface"
+  },
+  "current-inputs": {
+    "path": "assets/7a338cdc852767419735.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "Fresh 0.7.69 NDIP-test interface in a clean documentation History on 2026-11-30. Empty setup or review controls; no new fit or report submitted.",
+    "role": "interface"
+  },
+  "current-check": {
+    "path": "assets/9f5dca4762757e5065a5.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "0.7.69 NDIP-test review and start controls on 2026-11-30. The editable setup draft is incomplete beside a stopped public AGES watch, so Test latest scan is disabled; no new fit submitted.",
+    "role": "interface"
+  },
+  "current-prepare-experiment": {
+    "path": "assets/4263b6b8e855c7a3d8d2.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "Fresh 0.7.69 NDIP-test interface in a clean documentation History on 2026-11-30. Empty setup or review controls; no new fit or report submitted.",
+    "role": "interface"
+  },
+  "archive-current-contact-10883fd7bce6ca439a1d": {
+    "path": "assets/10883fd7bce6ca439a1d.jpg",
+    "application_version": "0.6.46",
+    "captured": "2026-11-04",
+    "context": "Local 0.6.46 interface acceptance test. Example message and generated test image only; no experiment data or delivery performed.",
+    "role": "interface"
+  },
+  "current-finish": {
+    "path": "assets/61e6e186d2d8b5659799.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "Fresh 0.7.69 NDIP-test interface in a clean documentation History on 2026-11-30. Empty setup or review controls; no new fit or report submitted.",
+    "role": "interface"
+  },
+  "preparation-profile-controls": {
+    "path": "assets/c703fa5b8442b3a90615.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "Fresh 0.7.69 NDIP-test interface in a clean documentation History on 2026-11-30. Empty setup or review controls; no new fit or report submitted.",
+    "role": "interface"
+  },
+  "preparation-library-recovery": {
+    "path": "assets/0a5b71013aae27875123.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "Fresh 0.7.69 NDIP-test interface in a clean documentation History on 2026-11-30. Empty setup or review controls; no new fit or report submitted.",
+    "role": "interface"
+  },
+  "archive-current-check-67c7fe443e6fe31a1cdb": {
+    "path": "assets/67c7fe443e6fe31a1cdb.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "Fresh 0.7.69 NDIP-test interface in a clean documentation History on 2026-11-30. Empty setup or review controls; no new fit or report submitted.",
+    "role": "interface"
+  },
+  "current-monitor": {
+    "path": "assets/ac46554fee66dc0b667b.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "0.7.69 NDIP-test interface displaying the recorded public AGES Al2O3/MgO tutorial and its saved results on 2026-11-30. No new fit; historical scientific qualifications remain visible.",
+    "role": "interface"
+  },
+  "current-fit": {
+    "path": "assets/8cb4bc15f62d99b6ba1a.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "0.7.69 NDIP-test interface displaying the recorded public AGES Al2O3/MgO tutorial and its saved results on 2026-11-30. No new fit; historical scientific qualifications remain visible.",
+    "role": "interface"
+  },
+  "current-trends": {
+    "path": "assets/d98eae5599146de5b061.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "0.7.69 NDIP-test interface displaying the recorded public AGES Al2O3/MgO tutorial and its saved results on 2026-11-30. No new fit; historical scientific qualifications remain visible.",
+    "role": "interface"
+  },
+  "current-transitions": {
+    "path": "assets/0caad19f15064cbcfc63.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "0.7.69 NDIP-test interface displaying the recorded public AGES Al2O3/MgO tutorial and its saved results on 2026-11-30. No new fit; historical scientific qualifications remain visible.",
+    "role": "interface"
+  },
+  "current-refine": {
+    "path": "assets/6e7f5ef5118c3e8262bc.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "0.7.69 NDIP-test interface displaying the recorded public AGES Al2O3/MgO tutorial and its saved results on 2026-11-30. No new fit; historical scientific qualifications remain visible.",
+    "role": "interface"
+  },
+  "current-refined-results": {
+    "path": "assets/19699edc6142bdee74ba.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "0.7.69 NDIP-test interface displaying the recorded public AGES Al2O3/MgO tutorial and its saved results on 2026-11-30. No new fit; historical scientific qualifications remain visible.",
+    "role": "interface"
+  },
+  "current-models": {
+    "path": "assets/f04566fa73e0019a6560.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "0.7.69 NDIP-test interface displaying the recorded public AGES Al2O3/MgO tutorial and its saved results on 2026-11-30. No new fit; historical scientific qualifications remain visible.",
+    "role": "interface"
+  },
+  "current-live-acquisition": {
+    "path": "assets/953bbf8ea369c4de0c70.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "0.7.69 NDIP-test interface displaying the recorded public AGES Al2O3/MgO tutorial and its saved results on 2026-11-30. No new fit; historical scientific qualifications remain visible.",
+    "role": "interface"
+  },
+  "current-recover": {
+    "path": "assets/0f290816f49fddb4ae0c.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "0.7.69 NDIP-test interface displaying the recorded public AGES Al2O3/MgO tutorial and its saved results on 2026-11-30. No new fit; historical scientific qualifications remain visible.",
+    "role": "interface"
+  },
+  "recipe-stages-current": {
+    "path": "assets/d46d3dda82c5330c4bb7.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "0.7.69 NDIP-test interface displaying the recorded public AGES Al2O3/MgO tutorial and its saved results on 2026-11-30. No new fit; historical scientific qualifications remain visible.",
+    "role": "interface"
+  },
+  "live-acquisition-navigation": {
+    "path": "assets/65dd8e356c953f347f7e.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "0.7.69 NDIP-test interface displaying the recorded public AGES Al2O3/MgO tutorial and its saved results on 2026-11-30. No new fit; historical scientific qualifications remain visible.",
+    "role": "interface"
+  },
+  "ndip-launch-069": {
+    "path": "assets/13255ad902605371767c.jpg",
+    "application_version": "0.7.69",
+    "captured": "2026-11-30",
+    "context": "NDIP-test launch page for 0.7.69 on 2026-11-30, showing Run Tool and optional Illumine/Bilbao service access. No credentials are visible.",
     "role": "interface"
   }
 }
