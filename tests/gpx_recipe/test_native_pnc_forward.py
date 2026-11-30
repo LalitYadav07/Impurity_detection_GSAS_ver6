@@ -98,6 +98,40 @@ def test_raw_window_hits_use_only_the_sum_helper_after_one_capture(source):
     assert report['raw_window_cached_bytes']>0 and e.bytes<=e.maximum_bytes
 
 
+@pytest.mark.parametrize('index_type',[np.int64,np.intp])
+def test_original_numpy_searchsorted_bounds_reach_owned_raw_sum(source,monkeypatch,index_type):
+    original=p.capture_rietveld_response
+    def capture(*args,**kw):
+        observe=kw['observe_peak']
+        def converted(hkl,parameters,profile,begin,end,remaining,function):
+            native_bounds=np.searchsorted(np.arange(6.,dtype=np.float64),[begin,end])
+            assert isinstance(native_bounds[0],np.integer)
+            return observe(hkl,parameters,profile,index_type(native_bounds[0]),index_type(native_bounds[1]),remaining,function)
+        kw['observe_peak']=converted
+        return original(*args,**kw)
+    monkeypatch.setattr(p,'capture_rietveld_response',capture)
+    s,_=source;e=engine(source)
+    e.evaluate([0.,0.]);actual=e.evaluate([.2,0.])
+    assert s.full_calls==1 and e.captures==1 and e.hits==1
+    np.testing.assert_array_equal(actual,s.native([.2,0.]))
+
+
+@pytest.mark.parametrize('begin,end',[(0.,3),(0,3.),(False,3),(0,True),(np.bool_(False),3)])
+def test_noninteger_native_bounds_preserve_completed_curve_without_reuse(source,monkeypatch,begin,end):
+    original=p.capture_rietveld_response
+    def capture(*args,**kw):
+        observe=kw['observe_peak']
+        def invalid(hkl,parameters,profile,low,high,remaining,function):
+            return observe(hkl,parameters,profile,begin,end,remaining,function)
+        kw['observe_peak']=invalid
+        return original(*args,**kw)
+    monkeypatch.setattr(p,'capture_rietveld_response',capture)
+    s,_=source;e=engine(source);first=e.evaluate([0.,0.])
+    assert s.full_calls==1 and not e.cache
+    assert e.bypasses['Integral native CW window bounds required']==1
+    np.testing.assert_array_equal(first,s.native([0.,0.]))
+
+
 def test_unique_cells_use_original_renderer_without_constructing_adapter(source,monkeypatch):
     monkeypatch.setattr(p.CW,'for_profile',lambda *_:pytest.fail('No batch needed'))
     assert engine(source,[[0.,0.],[.2,.1],[.4,.2]])is None

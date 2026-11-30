@@ -174,6 +174,13 @@ class NativePNCForward:
         def observe(hkl, parameters, profile, begin, end, remaining, function):
             if hkl not in lookup or len(rows)*80+80 > remaining:
                 raise CaptureUnavailable('PNC record inventory exceeds its capture budget')
+            # Pinned getPowderProfile obtains these scalars from searchsorted.
+            # Normalize exact integer indices at the native/owned boundary;
+            # never truncate floating values or accept booleans as indices.
+            if any(isinstance(value,(bool,np.bool_)) or not isinstance(value,(int,np.integer))
+                    for value in (begin,end)):
+                raise CaptureUnavailable('Integral native CW window bounds required')
+            begin,end=int(begin),int(end)
             if end-begin==1:
                 # The source-bound capture helper has already proved the
                 # pinned wrapper's literal scalar-zero/no-Fortran branch.
