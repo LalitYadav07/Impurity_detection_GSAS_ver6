@@ -417,13 +417,21 @@ jobs:
       - name: Verify packaged experiment preparation and structural Live controls
         shell: bash
         run: |
+          mkdir -p .ci-ui-receipts
           docker run --rm --entrypoint sh -v "$PWD/nova/tests:/validation-tests:ro" \
             -v "$PWD/tests/gpx_recipe:/scientific-test-support:ro" \
+            -v "$PWD/nova/src/radar_pd_nova:/expected-ui:ro" \
+            -v "$PWD/.ci-ui-receipts:/receipts" \
+            -e RADAR_RELEASE_SHA="$GITHUB_SHA" -e RADAR_EXPECTED_NOVA_VERSION="$NOVA_VERSION" \
+            -e RADAR_IMAGE_ID="$(docker image inspect --format '{{.Id}}' "${IMAGE_NAME}:nova-${NOVA_VERSION}")" \
+            -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
             -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
             "${IMAGE_NAME}:nova-${NOVA_VERSION}" -c '
           python -m pip install --quiet pytest==8.4.2 &&
           cd /tmp &&
-          PYTHONPATH=/src/src:/validation-tests:/scientific-test-support python -m pytest -q \
+          PYTHONPATH=/src/src:/validation-tests:/scientific-test-support python /validation-tests/verify_installed_ranking_ui.py provenance \
+            --expected /expected-ui --version "$RADAR_EXPECTED_NOVA_VERSION" --output /receipts/ui-provenance.json &&
+          PYTHONPATH=/src/src:/validation-tests:/scientific-test-support python -m pytest -q --junitxml=/receipts/preparation.xml \
             /validation-tests/test_preparation_registry.py \
             /validation-tests/test_preparation_gpu_routing.py \
             /validation-tests/test_structural_input_transport.py \
@@ -446,11 +454,22 @@ jobs:
             /validation-tests/test_preparation_labels.py \
             /scientific-test-support/test_structural_rendering_status.py \
             /validation-tests/test_preparation_training_record.py \
+            /validation-tests/test_preparation_ranking_summary.py \
             /validation-tests/test_preparation_evidence.py \
             /validation-tests/test_structural_stream.py \
             /validation-tests/test_structural_snapshot_transport.py \
             /validation-tests/test_structural_snapshot_ranking.py \
-            /validation-tests/test_structural_live_ui.py'
+            /validation-tests/test_structural_live_ui.py &&
+          python /validation-tests/verify_installed_ranking_ui.py junit \
+            --xml /receipts/preparation.xml --output /receipts/ui-139-tests.json'
+
+      - name: Retain installed UI provenance and test receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-installed-ui-${{ github.sha }}
+          path: .ci-ui-receipts/
+          if-no-files-found: ignore
 
       - name: Verify packaged saved-watch recovery contracts
         shell: bash

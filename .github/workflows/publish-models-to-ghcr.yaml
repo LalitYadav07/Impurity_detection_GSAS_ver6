@@ -115,6 +115,7 @@ jobs:
           cd /tmp &&
           export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}/benchmark-support" &&
           python -c "import torch; from pathlib import Path; from gpx_recipe.preparation import completed_native_case as c; assert not str(Path(c.__file__).resolve()).startswith((\"/validation/\", \"/benchmark-support/\"))" &&
+          python -c "import json; from gpx_recipe.live.native_peak_batch import _load; library,receipt,path=_load(); print(json.dumps(dict(binary=str(path),receipt=receipt)))" &&
           python -m pytest -q -o cache_dir=/tmp/pytest-cache \
             /validation/tests/test_preparation_native_case_replay.py \
             /validation/tests/test_preparation_native_window_store.py \

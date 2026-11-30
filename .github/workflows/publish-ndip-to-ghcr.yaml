@@ -82,6 +82,42 @@ jobs:
           assert actual == digest(source_inventory(Path("/expected"))), "Installed scientific source differs from release"
           print("Verified release scientific implementation", actual)'
 
+      - name: Verify installed fixed-cell preparation helpers
+        run: |
+          mkdir -p .ci-ndip-helper-receipts
+          docker run --rm --cpus=4 --memory=8g --entrypoint sh \
+            -v "$PWD/tests:/validation/tests:ro" \
+            -v "$PWD/benchmarks:/benchmark-support/benchmarks:ro" \
+            -v "$PWD/.ci-ndip-helper-receipts:/receipts" \
+            -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
+            -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+            "${IMAGE_NAME}:ndip-${GITHUB_SHA}" -c '
+          python -m pip install --quiet pytest==8.4.2 &&
+          cd /tmp &&
+          export PYTHONPATH=/opt/radar-pd/nova/src:/benchmark-support &&
+          python -c "import importlib, numpy, torch; from pathlib import Path; names=(\"preparation.completed_native_case\",\"preparation.native_case_replay\",\"preparation.native_window_store\",\"preparation.p1_batched_structure_factors\",\"preparation.p1_neutron_structure_factors\",\"preparation.profile_dispatch\",\"preparation.forced_symmetry_certificate\",\"live.native_cw_peak_batch\"); root=Path(\"/opt/radar-pd/nova/src/gpx_recipe\"); assert all(Path(importlib.import_module(\"gpx_recipe.\"+n).__file__).resolve()==root.joinpath(*n.split(\".\")).with_suffix(\".py\") for n in names); print(numpy.__version__,torch.__version__)" &&
+          python -c "import json; from gpx_recipe.live.native_peak_batch import _load; library,receipt,path=_load(); print(json.dumps(dict(binary=str(path),receipt=receipt))); open(\"/receipts/native-helper.json\",\"w\").write(json.dumps(dict(binary=str(path),receipt=receipt)))" &&
+          python -m pytest -q -o cache_dir=/tmp/pytest-cache --junitxml=/receipts/helpers.xml \
+            /validation/tests/test_preparation_native_case_replay.py \
+            /validation/tests/test_preparation_native_window_store.py \
+            /validation/tests/test_preparation_p1_batched_structure_factors.py \
+            /validation/tests/test_preparation_p1_reflection_threads.py \
+            /validation/tests/test_preparation_native_replay_allocation.py \
+            /validation/tests/test_preparation_p1_neutron_structure_factors.py \
+            /validation/tests/test_preparation_forced_symmetry_certificate.py \
+            /validation/tests/gpx_recipe/test_profile_dispatch.py \
+            /validation/tests/gpx_recipe/test_native_cw_peak_batch.py \
+            /validation/tests/gpx_recipe/test_structural_no_change_advisory.py &&
+          python -c "import xml.etree.ElementTree as E; cases=E.parse(\"/receipts/helpers.xml\").findall(\".//testcase\"); assert len(cases)==247 and len({(c.get(\"classname\"),c.get(\"name\")) for c in cases})==247 and all(c.find(k) is None for c in cases for k in (\"failure\",\"error\",\"skipped\")), \"All247 installed NDIP helper cases must pass\""'
+
+      - name: Retain installed NDIP helper receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ndip-installed-helpers-${{ github.sha }}
+          path: .ci-ndip-helper-receipts/
+          if-no-files-found: ignore
+
       - name: Verify immutable built-in catalog package and runtime layout
         run: |
           docker run --rm --network none --entrypoint python \
