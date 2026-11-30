@@ -110,3 +110,41 @@ convergence or valid stopping-time uncertainty.
 The stream is intentionally pinned to one run. Viewing a newer run does not
 change which data is being analyzed. A new run/configuration needs review;
 provisional revisions never enter the completed-acquisition transition timeline.
+
+## 0.7.69 preparation and validation reporting
+
+The structural preparation path can reuse checked constant-wavelength neutron
+peak responses for eligible batches with at least 32 points sharing the exact
+cell and profile context. Unsupported contexts retain original native rendering.
+Saved rendering details distinguish anchors, reuse, checks and fallback work.
+This is a bounded PNC preparation optimization, not a general training speed or
+experimental accuracy claim. PNT behavior and the corrected PXC native checks
+remain in place.
+
+The training record now describes selected-checkpoint validation readiness.
+A constant top-1 prediction that misses incompatible validation targets is
+reported explicitly. Missing or insufficient evidence is separate. This advisory
+does not discard native candidates, change ranking, or certify learned accuracy.
+
+| Component | Version |
+| --- | --- |
+| Interactive | 0.7.69 |
+| Analyze | 0.5.62 |
+| Library Builder | 0.3.32 |
+| Model Campaign | 0.3.23 |
+| Live Snapshot | 0.1.26 |
+| Reviewed Refinement | 0.3.32 |
+| CUDA training | 0.1.20 |
+| CUDA acceptance | 0.1.20 |
+
+Analyze and CUDA tool definitions are deployment-owned. Their versions and the
+four matching image digests are staged only after the corresponding image
+qualification. Existing XML image references are not new release evidence.
+The GSAS-II GUI image and unrelated tools do not change.
+
+NDIP, Models and preparation-CUDA must each pass the explicit installed PNC
+native gate and the existing PXC gate before publication. The PNC test uses
+public invented inputs, one CPU, 8 GiB, a 180-second body limit and a 210-second
+outer limit. It retains bounded numerical evidence and checks exact parity and
+fallback behavior. The NOVA image runs source/UI contracts; it does not run this
+native calculation. Source and synthetic tests alone do not qualify new images.

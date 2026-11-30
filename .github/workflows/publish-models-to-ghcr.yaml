@@ -167,6 +167,81 @@ jobs:
           path: ci-pxc-native/
           if-no-files-found: error
 
+      - name: Prepare isolated PNC test dependencies
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PNC_TEST_IMAGE="radar-pnc-test:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "PNC_TEST_IMAGE=$PNC_TEST_IMAGE" >> "$GITHUB_ENV"
+          printf '%s\n' \
+            "FROM $IMAGE" \
+            'RUN python -c "from gpx_recipe.symmetry.runtime import native_stack; import json; json.dump(native_stack(),open(\"/tmp/pnc-before.json\",\"w\"))" && python -m pip freeze | grep -vi "^pytest==" > /tmp/pnc-freeze.txt && python -m pip install --constraint /tmp/pnc-freeze.txt pytest==8.4.2 && python -c "from gpx_recipe.symmetry.runtime import native_stack; import json; assert native_stack()==json.load(open(\"/tmp/pnc-before.json\"))"' \
+            > "$RUNNER_TEMP/Dockerfile.pnc-test"
+          docker build --file "$RUNNER_TEMP/Dockerfile.pnc-test" --tag "$PNC_TEST_IMAGE" "$RUNNER_TEMP"
+
+      - name: Verify installed PNC bulk preparation and fallbacks
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-pnc-native
+          docker image inspect "$IMAGE" --format '{{.Id}}' > ci-pnc-native/release-image-id.txt
+          docker image inspect "$PNC_TEST_IMAGE" --format '{{.Id}}' > ci-pnc-native/test-image-id.txt
+          docker image inspect "$PNC_TEST_IMAGE" --format '{{json .Config.User}}' > ci-pnc-native/image-config-user.json
+          name="pnc-production-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          timeout --signal=TERM --kill-after=15s 210s docker run --rm --name "$name" \
+            --user "$(id -u):$(id -g)" --runtime=runc --network=none --read-only \
+            --cpus=1 --memory=8g --memory-swap=8g --pids-limit=256 \
+            --cap-drop=ALL --security-opt=no-new-privileges --tmpfs /tmp:rw,nosuid,size=256m \
+            -v "$PWD/tests/gpx_recipe/pnc_output_preflight.py:/qualification/tests/pnc_output_preflight.py:ro" \
+            -v "$PWD/tests/gpx_recipe/pnc_production_contract.py:/qualification/tests/pnc_production_contract.py:ro" \
+            -v "$PWD/tests/gpx_recipe/pnc_production_native.py:/qualification/tests/pnc_production_native.py:ro" \
+            -v "$PWD/tests/gpx_recipe/pnc_production_preflight.py:/qualification/tests/pnc_production_preflight.py:ro" \
+            -v "$PWD/tests/gpx_recipe/pnc_public_fixture.py:/qualification/tests/pnc_public_fixture.py:ro" \
+            -v "$PWD/tests/gpx_recipe/pnc_qualification_support.py:/qualification/tests/pnc_qualification_support.py:ro" \
+            -v "$PWD/tests/gpx_recipe/test_pnc_production_contract.py:/qualification/tests/test_pnc_production_contract.py:ro" \
+            -v "$PWD/tests/gpx_recipe/data/synthetic-ersi-cmcm-isodistort.cif:/qualification/tests/data/synthetic-ersi-cmcm-isodistort.cif:ro" \
+            -v "$PWD/tests/gpx_recipe/controls/pnc-production-source-manifest.json:/qualification/tests/controls/pnc-production-source-manifest.json:ro" \
+            -v "$PWD/ci-pnc-native:/qualification/output:rw" \
+            -e CUDA_VISIBLE_DEVICES= -e NVIDIA_VISIBLE_DEVICES=void -e HOME=/tmp \
+            -e PNC_EXPECTED_UID="$(id -u)" -e PNC_EXPECTED_GID="$(id -g)" \
+            -e PNC_INSTALLED_PACKAGE=/opt/radar-symmetry/gpx_recipe \
+            -e PNC_QUALIFICATION_OUTPUT=/qualification/output/native \
+            -e PYTHONHASHSEED=0 -e PYTHONDONTWRITEBYTECODE=1 -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+            -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
+            --entrypoint sh "$PNC_TEST_IMAGE" -c '
+          cd /tmp &&
+          export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}/qualification/tests" &&
+          python -c "import os; from pathlib import Path; import gpx_recipe; assert Path(gpx_recipe.__file__).resolve().parent==Path(os.environ[\"PNC_INSTALLED_PACKAGE\"]); import pytest; assert pytest.__version__==\"8.4.2\"" &&
+          python /qualification/tests/pnc_output_preflight.py /qualification/output "$PNC_EXPECTED_UID" "$PNC_EXPECTED_GID" &&
+          python -m pytest -q -o cache_dir=/tmp/pytest-pnc --basetemp=/tmp/pnc-test \
+            --junitxml=/qualification/output/NATIVE-TEST.xml /qualification/tests/pnc_production_native.py &&
+          python -c "import xml.etree.ElementTree as E; cases=E.parse(\"/qualification/output/NATIVE-TEST.xml\").findall(\".//testcase\"); assert len(cases)==1 and all(c.find(k)is None for c in cases for k in(\"skipped\",\"failure\",\"error\")), \"One real installed PNC test must pass without skips\""'
+
+      - name: Bound PNC native regression receipts
+        id: pnc_bounded
+        if: always()
+        run: |
+          python - <<'PY_LIMIT'
+          from pathlib import Path
+          root=Path('ci-pnc-native')
+          assert root.is_dir() and not root.is_symlink()
+          entries=list(root.rglob('*'))
+          assert all(not p.is_symlink() and (p.is_file() or p.is_dir()) for p in entries)
+          files=[p for p in entries if p.is_file()]
+          assert len(files)<=512 and sum(p.stat().st_size for p in files)<=32*1024**2
+          PY_LIMIT
+
+      - name: Retain PNC native regression receipts
+        if: ${{ always() && steps.pnc_bounded.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.image_variant || 'models' }}-pnc-native-${{ github.sha }}
+          path: ci-pnc-native/
+          if-no-files-found: error
+
       - name: Verify installed fixed-cell preparation helpers
         run: |
           docker run --rm --entrypoint sh \

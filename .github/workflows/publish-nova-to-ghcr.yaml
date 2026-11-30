@@ -20,6 +20,7 @@ on:
       - tests/gpx_recipe/test_native_cw_capability_probe.py
       - tests/gpx_recipe/test_structural_no_change_advisory.py
       - tests/test_ci_visible_receipts.py
+      - tests/test_ci_pnc_native_gate.py
       - benchmarks/structural_campaign/benchmark_native_case_replay.py
       - .github/workflows/publish-nova-to-ghcr.yaml
   workflow_dispatch: {}
@@ -102,6 +103,7 @@ jobs:
           python -c "import torch; from pathlib import Path; from gpx_recipe.preparation import completed_native_case as c; assert not str(Path(c.__file__).resolve()).startswith((\"/validation/\", \"/benchmark-support/\"))" &&
           python -m pytest -q -o cache_dir=/tmp/pytest-cache \
             /validation/tests/test_ci_visible_receipts.py \
+            /validation/tests/test_ci_pnc_native_gate.py \
             /validation/tests/test_preparation_native_case_replay.py \
             /validation/tests/test_preparation_native_window_store.py \
             /validation/tests/test_preparation_p1_batched_structure_factors.py \
@@ -490,7 +492,7 @@ jobs:
             /validation-tests/test_structural_no_change_labels.py \
             /validation-tests/test_structural_live_ui.py &&
           python /validation-tests/verify_installed_ranking_ui.py junit \
-            --xml /receipts/preparation.xml --output /receipts/ui-142-tests.json'
+            --xml /receipts/preparation.xml --output /receipts/ui-144-tests.json'
 
       - name: Retain installed UI provenance and test receipts
         if: always()

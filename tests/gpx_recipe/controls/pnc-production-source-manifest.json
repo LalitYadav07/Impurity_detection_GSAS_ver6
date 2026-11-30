@@ -813,8 +813,8 @@
       "sha256": "cf208d0c6e3827c0af5961a4b1324b6afcf72626ed9a923b06dc75d7e033a27f"
     },
     "nova/src/gpx_recipe/preparation/authority.py": {
-      "bytes": 12591,
-      "sha256": "21941078905a707a99a31d1441b48c247916624acc29620128acb42cfd767de5"
+      "bytes": 12600,
+      "sha256": "eafc2fd5db9af66b6476c4ea319ddcf898e72d28c138857021d94c80b8181bc7"
     },
     "nova/src/gpx_recipe/preparation/batch.py": {
       "bytes": 20953,
@@ -937,8 +937,8 @@
       "sha256": "3304ec4799688d9a1f01a52d455a8fef8216a57d051afda8191e9a2e92f1f86c"
     },
     "nova/src/gpx_recipe/preparation/structural_attention_metrics.py": {
-      "bytes": 5067,
-      "sha256": "b5b13971f5fb00f91c659e697016cf221a8dc3922e12ee63ee3f9ce6afa9598c"
+      "bytes": 5408,
+      "sha256": "2aeb3fd8c4355fe6e2c7a9ca7278e017c78c9ff1fb0e95f2d7fcac3d48db046c"
     },
     "nova/src/gpx_recipe/preparation/structural_attention_pool.py": {
       "bytes": 1909,
@@ -1113,8 +1113,8 @@
       "sha256": "1eeeefc834259391506e00805e1b63a9992cd71ebe308fdf6c1f77c5ccc72097"
     },
     "nova/src/gpx_recipe/preparation/structural_paired_training.py": {
-      "bytes": 25531,
-      "sha256": "80fd4fe02d48f0beeb1fc28b70dd329ded1bb24f9062bc32f0675a7007ef0ba2"
+      "bytes": 25753,
+      "sha256": "6111cb9080725e71c48254d213fc8ffab60c8a21d442cc43eecc3f376ce34a05"
     },
     "nova/src/gpx_recipe/preparation/structural_pairs.py": {
       "bytes": 12973,
@@ -1133,8 +1133,8 @@
       "sha256": "4653d248f8a19a83e9aaf30306a207f839b16e138c97e71d9eff6954dec84995"
     },
     "nova/src/gpx_recipe/preparation/structural_ranker.py": {
-      "bytes": 23048,
-      "sha256": "69df15a62cc6cc683f292df01eb2b998f3b66c8bf2324a50ab6377f82fbfe13b"
+      "bytes": 23724,
+      "sha256": "f8d998b01df21d17b0d3046e31a505c604c16f55ba455839bcb4fdcc5e455ea2"
     },
     "nova/src/gpx_recipe/preparation/structural_ranking_hints.py": {
       "bytes": 15540,
@@ -1227,6 +1227,10 @@
     "nova/src/gpx_recipe/preparation/structural_training_transfer.py": {
       "bytes": 12152,
       "sha256": "a3f79de4dc10647fe7b4a3ee763aa094032d2dcf6a206650f7015443e6f5a101"
+    },
+    "nova/src/gpx_recipe/preparation/structural_validation_readiness.py": {
+      "bytes": 7957,
+      "sha256": "3445063fd0b3504019a77f1871d98c2887efa8a62e5db990b1734fd79ec13996"
     },
     "nova/src/gpx_recipe/preparation/symmetry_mode_normalization.py": {
       "bytes": 1676,
@@ -1879,5 +1883,5 @@
     "getPowderProfile": "caa9e0aac821043004b54a2382008b2c0d04abb97ac8b057d57be6044880944d"
   },
   "schema": "radar-PNC-production-native-source/v1",
-  "scientific_signature": "89bda37e4befbba0633fb12c19dfabd7df0d7c68f0447280f30423f022761b97"
+  "scientific_signature": "1a2b7cdec3be740460bac95afe64f39cf3bfc72bac43a845f5a7466b14f8b932"
 }

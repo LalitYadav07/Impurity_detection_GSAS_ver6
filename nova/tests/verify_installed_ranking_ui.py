@@ -28,10 +28,10 @@ def focused(xml):
     cases=[c for c in ET.parse(xml).findall('.//testcase')if c.get('classname','').rsplit('.',1)[-1]in FOCUS]
     identities=[(c.get('classname'),c.get('name'))for c in cases]
     present={c.get('classname','').rsplit('.',1)[-1]for c in cases}
-    if (len(cases)!=142 or len(set(identities))!=142 or present!=FOCUS
+    if (len(cases)!=144 or len(set(identities))!=144 or present!=FOCUS
             or any(c.find(k)is not None for c in cases for k in('failure','error','skipped'))):
-        raise ValueError('The existing suite must contain all142 unique passing UI cases')
-    return dict(passed=142,failed=0,skipped=0,xml_sha256=hashlib.sha256(xml.read_bytes()).hexdigest())
+        raise ValueError('The existing suite must contain all144 unique passing UI cases')
+    return dict(passed=144,failed=0,skipped=0,xml_sha256=hashlib.sha256(xml.read_bytes()).hexdigest())
 
 
 def main():

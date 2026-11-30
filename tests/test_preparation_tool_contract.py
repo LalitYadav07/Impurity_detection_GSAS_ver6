@@ -32,8 +32,8 @@ def tools(tmp_path):
 def test_canonical_tools_preserve_the_reviewed_producer_and_transport_contract(tools):
     model = tools['model_campaign']
     live = tools['live_snapshot']
-    assert model.attrib['version'] == '0.3.22' and model.attrib['version'] in authority.VERSIONS
-    assert live.attrib['version'] == '0.1.25'
+    assert model.attrib['version'] == '0.3.23' and model.attrib['version'] in authority.VERSIONS
+    assert live.attrib['version'] == '0.1.26'
     assert model.find("outputs/data[@name='preparation_certificate']") is not None
     assert model.find("outputs/collection[@name='verified_projects']") is not None
     assert model.find("outputs/collection[@name='reviewable_projects']") is not None

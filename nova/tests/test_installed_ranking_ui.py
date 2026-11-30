@@ -27,7 +27,7 @@ def test_expected_source_cannot_shadow_installed_import(tmp_path):
     with pytest.raises(ValueError):sources(expected,expected,load)
 
 
-def junit(tmp_path,*,count=142,duplicate=False,bad=None):
+def junit(tmp_path,*,count=144,duplicate=False,bad=None):
     root=ET.Element('testsuites');suite=ET.SubElement(root,'testsuite')
     for i in range(count):
         row=ET.SubElement(suite,'testcase',classname=sorted(FOCUS)[i%3],name='test_'+str(i if not duplicate else i%3))
@@ -37,15 +37,15 @@ def junit(tmp_path,*,count=142,duplicate=False,bad=None):
 
 
 def test_focus_is_checked_without_repeating_existing_suite(tmp_path):
-    assert focused(junit(tmp_path))['passed']==142
+    assert focused(junit(tmp_path))['passed']==144
 
 
-@pytest.mark.parametrize('kwargs',[dict(count=141),dict(duplicate=True),dict(bad='skipped'),dict(bad='failure'),dict(bad='error')])
+@pytest.mark.parametrize('kwargs',[dict(count=143),dict(duplicate=True),dict(bad='skipped'),dict(bad='failure'),dict(bad='error')])
 def test_incomplete_or_nonpassing_focus_is_rejected(tmp_path,kwargs):
     with pytest.raises(ValueError):focused(junit(tmp_path,**kwargs))
 
 
-@pytest.mark.parametrize('actual',['0.7.67','0.7.68'])
+@pytest.mark.parametrize('actual',['0.7.68','0.7.69'])
 def test_installed_package_version_matches_release_before_source_checks(tmp_path,monkeypatch,actual):
     output=tmp_path/'provenance.json'
     calls=[]
@@ -54,12 +54,12 @@ def test_installed_package_version_matches_release_before_source_checks(tmp_path
     monkeypatch.setenv('RADAR_RELEASE_SHA','a'*40)
     monkeypatch.setenv('RADAR_IMAGE_ID','sha256:'+'b'*64)
     monkeypatch.setattr(installed.sys,'argv',['verify','provenance','--expected',str(tmp_path),
-        '--version','0.7.68','--output',str(output)])
-    if actual=='0.7.67':
+        '--version','0.7.69','--output',str(output)])
+    if actual=='0.7.68':
         with pytest.raises(ValueError,match='Exact image/version/source provenance required'):
             installed.main()
         assert not calls and not output.exists()
     else:
         installed.main()
         assert len(calls)==1
-        assert installed.json.loads(output.read_text())['version']=='0.7.68'
+        assert installed.json.loads(output.read_text())['version']=='0.7.69'
