@@ -42,6 +42,16 @@ def test_real_test_container_bounds_and_installed_source_scope():
     assert step['timeout-minutes'] == 4
 
 
+def test_output_identity_probe_precedes_science_and_uses_host_user():
+    step = document()['jobs']['public-pnc']['steps'][2]['run']
+    assert '--user "$(id -u):$(id -g)"' in step and '-e HOME=/tmp' in step
+    assert 'PNC_EXPECTED_UID="$(id -u)"' in step and 'PNC_EXPECTED_GID="$(id -g)"' in step
+    assert step.index('pnc_output_preflight.py') < step.index('pnc_native_preflight.py')
+    assert 'chmod' not in step
+    build = document()['jobs']['public-pnc']['steps'][1]['run']
+    assert '{{json .Config.User}}' in build
+
+
 def test_partial_artifacts_are_visible_required_and_expire():
     step = document()['jobs']['public-pnc']['steps'][-1]
     assert step['if'] == "${{ always() && steps.pnc_bounded.outcome == 'success' }}"

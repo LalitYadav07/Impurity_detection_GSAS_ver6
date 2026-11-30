@@ -25,6 +25,7 @@ jobs:
             > /tmp/Dockerfile.pnc-test
           docker build --file /tmp/Dockerfile.pnc-test --tag pnc-native-qualification:test .
           docker image inspect pnc-native-qualification:test --format '{{.Id}}' > /tmp/pnc-image-id
+          docker image inspect pnc-native-qualification:test --format '{{json .Config.User}}' > /tmp/pnc-image-user.json
       - name: Verify metadata then run one bounded public native test
         timeout-minutes: 4
         shell: bash
@@ -32,10 +33,12 @@ jobs:
           set -euo pipefail
           mkdir -p pnc-native-receipts
           cp /tmp/pnc-image-id pnc-native-receipts/image-id.txt
+          cp /tmp/pnc-image-user.json pnc-native-receipts/image-config-user.json
           name="pnc-native-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
           timeout --signal=TERM --kill-after=15s 210s docker run --rm \
             --name "$name" \
+            --user "$(id -u):$(id -g)" \
             --runtime=runc --network=none --read-only --cpus=1 \
             --memory=8g --memory-swap=8g --pids-limit=256 \
             --cap-drop=ALL --security-opt=no-new-privileges \
@@ -43,9 +46,12 @@ jobs:
             -v "$PWD/tests/gpx_recipe:/qualification/tests:ro" \
             -v "$PWD/pnc-native-receipts:/qualification/output:rw" \
             -e CUDA_VISIBLE_DEVICES= -e NVIDIA_VISIBLE_DEVICES=void \
+            -e HOME=/tmp -e PNC_EXPECTED_UID="$(id -u)" -e PNC_EXPECTED_GID="$(id -g)" \
             -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
             --entrypoint sh pnc-native-qualification:test -c '
               export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}/qualification/tests"
+              python /qualification/tests/pnc_output_preflight.py /qualification/output \
+                "$PNC_EXPECTED_UID" "$PNC_EXPECTED_GID" &&
               python /qualification/tests/pnc_native_preflight.py \
                 /qualification/tests/controls/pnc-source-manifest.json /qualification/tests \
                 /qualification/output/PREFLIGHT.json &&
