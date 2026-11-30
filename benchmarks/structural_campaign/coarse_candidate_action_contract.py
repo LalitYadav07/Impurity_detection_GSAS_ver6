@@ -84,6 +84,8 @@ def _metadata(row, parent_ref):
         local.append(key[1])
     if len(set(local)) != len(local):
         raise ValueError('Repeated fine-mode identity')
+    if mode['status'] != ('namespaced' if local else 'not_admitted'):
+        raise ValueError('Empty fine-mode keys mean not admitted, never zero modes')
     return metadata, chart
 
 
@@ -204,6 +206,11 @@ def compile_actions(*, catalogue_bytes, catalogue_reference, parent_frame_bytes,
         raise ValueError('Bounded source catalogue/frame contract differs')
     if 'source_provenance' not in source or not isinstance(source.get('groups'), list):
         raise ValueError('Original source provenance and group index required')
+    return _compile_validated_source(source,source_ref,frame,parent_ref)
+
+
+def _compile_validated_source(source,source_ref,frame,parent_ref):
+    """Shared algebra core; public entries validate their own source schemas."""
     grouped = {}; unresolved = []; operation_cache = {}; canonical_cache = {}; source_groups = {}
     for i, row in enumerate(source['candidates']):
         metadata, chart = _metadata(row, parent_ref)
@@ -241,3 +248,12 @@ def compile_actions(*, catalogue_bytes, catalogue_reference, parent_frame_bytes,
                            tuple(sorted(value['groups']))) for key, value in sorted(grouped.items()))
     return ActionInventory(parent_ref['sha256'], C.freeze(dict(catalogue=source_ref, parent_frame=parent_ref)),
         C.freeze(source), actions, tuple(unresolved), len(source['candidates']), len(canonical_cache))
+
+
+def compile_retained_actions(*, index_bytes,index_reference,parent_frame_bytes,parent_frame_reference,models,source_metric):
+    """Authenticate retained source-model bytes without inventing sampled rows."""
+    from .retained_source_catalogue import materialize
+    source,source_ref,frame,parent_ref=materialize(index_bytes=index_bytes,index_reference=index_reference,
+        parent_frame_bytes=parent_frame_bytes,parent_frame_reference=parent_frame_reference,
+        models=models,source_metric=source_metric)
+    return _compile_validated_source(source,source_ref,frame,parent_ref)

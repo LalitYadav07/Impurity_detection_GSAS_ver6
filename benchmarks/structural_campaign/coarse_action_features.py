@@ -202,6 +202,12 @@ class FeatureCatalogue:
             raise ValueError('Canonical unique supported actions required')
         fine = set(self.metadata['fine_record_ids'])
         modes = self.metadata['fine_mode_identities']
+        retained = self.metadata.get('retained_source_provenance')
+        if retained is not None:
+            if {r['candidate_identity'] for r in retained['records']} != fine:
+                raise ValueError('Retained source identities were lost')
+            if any(r['mode_identity']['keys'] or r['mode_identity']['status'] != 'not_admitted' for r in modes):
+                raise ValueError('Retained coarse source does not admit fine coordinates')
         if {m['artifact_identity'] for m in modes} != fine:
             raise ValueError('Every fine record must retain its parent-local mode metadata')
         declared = {m['artifact_identity']: None if m['declared_group'] is None else C.group_key(m['declared_group']) for m in modes}
@@ -239,6 +245,14 @@ def compile_features(*, catalogue_bytes, catalogue_reference, parent_frame_bytes
     inventory = A.compile_actions(catalogue_bytes=catalogue_bytes, catalogue_reference=catalogue_reference,
         parent_frame_bytes=parent_frame_bytes, parent_frame_reference=parent_frame_reference)
     frame, _ = A._read(parent_frame_bytes, parent_frame_reference, A.MAX_FRAME_BYTES)
+    return _compile_inventory_features(inventory,frame,catalogue_reference,parent_frame_reference,
+        parent_fields_bytes,parent_fields_reference,probe_bytes,probe_reference,
+        probe_source_bytes,probe_source_reference,source_metric)
+
+
+def _compile_inventory_features(inventory,frame,catalogue_reference,parent_frame_reference,
+        parent_fields_bytes,parent_fields_reference,probe_bytes,probe_reference,
+        probe_source_bytes,probe_source_reference,source_metric):
     fields, field_ref = A._read(parent_fields_bytes, parent_fields_reference, A.MAX_CATALOGUE_BYTES)
     probe, probe_id, probe_meta = probe_context(probe_bytes, probe_reference, probe_source_bytes,
                                               probe_source_reference, parent_frame_reference)
@@ -283,8 +297,23 @@ def compile_features(*, catalogue_bytes, catalogue_reference, parent_frame_bytes
         trained=False, feature_complete_identity=False)
     if metric_metadata is not None:
         meta['source_metric'] = metric_metadata
+    if inventory.source_catalogue.get('schema') == 'radar-retained-source-action-catalogue/v1':
+        meta['retained_source_provenance'] = inventory.source_catalogue['source_provenance']
     meta = C.freeze(meta)
     provisional = FeatureCatalogue(key, parent, tuple(actions), tuple(unscored), meta, '')
     result = FeatureCatalogue(key, parent, provisional.actions, provisional.unscored, meta, C.digest(_record(provisional)))
     result.check()
     return result
+
+
+def compile_retained_features(*, index_bytes,index_reference,parent_frame_bytes,parent_frame_reference,
+        models,source_metric,parent_fields_bytes,parent_fields_reference,
+        probe_bytes,probe_reference,probe_source_bytes,probe_source_reference):
+    """Use the same numeric core for the separately validated retained schema."""
+    inventory=A.compile_retained_actions(index_bytes=index_bytes,index_reference=index_reference,
+        parent_frame_bytes=parent_frame_bytes,parent_frame_reference=parent_frame_reference,
+        models=models,source_metric=source_metric)
+    frame,_=A._read(parent_frame_bytes,parent_frame_reference,A.MAX_FRAME_BYTES)
+    return _compile_inventory_features(inventory,frame,index_reference,parent_frame_reference,
+        parent_fields_bytes,parent_fields_reference,probe_bytes,probe_reference,
+        probe_source_bytes,probe_source_reference,source_metric)
