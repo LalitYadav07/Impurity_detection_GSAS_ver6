@@ -8,6 +8,8 @@ on:
       - tests/test_preparation_native_case_replay.py
       - tests/test_preparation_native_window_store.py
       - tests/test_preparation_p1_batched_structure_factors.py
+      - tests/test_preparation_p1_reflection_threads.py
+      - tests/test_preparation_native_replay_allocation.py
       - tests/test_preparation_p1_neutron_structure_factors.py
       - tests/test_preparation_forced_symmetry_certificate.py
       - tests/gpx_recipe/test_profile_dispatch.py
@@ -19,6 +21,8 @@ on:
       - tests/test_preparation_native_case_replay.py
       - tests/test_preparation_native_window_store.py
       - tests/test_preparation_p1_batched_structure_factors.py
+      - tests/test_preparation_p1_reflection_threads.py
+      - tests/test_preparation_native_replay_allocation.py
       - tests/test_preparation_p1_neutron_structure_factors.py
       - tests/test_preparation_forced_symmetry_certificate.py
       - tests/gpx_recipe/test_profile_dispatch.py
@@ -56,6 +60,8 @@ jobs:
             "$GITHUB_WORKSPACE/tests/test_preparation_native_case_replay.py" \
             "$GITHUB_WORKSPACE/tests/test_preparation_native_window_store.py" \
             "$GITHUB_WORKSPACE/tests/test_preparation_p1_batched_structure_factors.py" \
+            "$GITHUB_WORKSPACE/tests/test_preparation_p1_reflection_threads.py" \
+            "$GITHUB_WORKSPACE/tests/test_preparation_native_replay_allocation.py" \
             "$GITHUB_WORKSPACE/tests/test_preparation_p1_neutron_structure_factors.py" \
             "$GITHUB_WORKSPACE/tests/test_preparation_forced_symmetry_certificate.py" \
             "$GITHUB_WORKSPACE/tests/gpx_recipe/test_profile_dispatch.py"

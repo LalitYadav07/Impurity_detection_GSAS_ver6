@@ -10,6 +10,8 @@ on:
       - tests/test_preparation_native_case_replay.py
       - tests/test_preparation_native_window_store.py
       - tests/test_preparation_p1_batched_structure_factors.py
+      - tests/test_preparation_p1_reflection_threads.py
+      - tests/test_preparation_native_replay_allocation.py
       - tests/test_preparation_p1_neutron_structure_factors.py
       - tests/test_preparation_forced_symmetry_certificate.py
       - tests/gpx_recipe/test_profile_dispatch.py
@@ -96,6 +98,8 @@ jobs:
             /validation/tests/test_preparation_native_case_replay.py \
             /validation/tests/test_preparation_native_window_store.py \
             /validation/tests/test_preparation_p1_batched_structure_factors.py \
+            /validation/tests/test_preparation_p1_reflection_threads.py \
+            /validation/tests/test_preparation_native_replay_allocation.py \
             /validation/tests/test_preparation_p1_neutron_structure_factors.py \
             /validation/tests/test_preparation_forced_symmetry_certificate.py \
             /validation/tests/gpx_recipe/test_profile_dispatch.py \
