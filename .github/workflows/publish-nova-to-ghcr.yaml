@@ -19,6 +19,7 @@ on:
       - tests/gpx_recipe/native_cw_capability_probe.py
       - tests/gpx_recipe/test_native_cw_capability_probe.py
       - tests/gpx_recipe/test_structural_no_change_advisory.py
+      - tests/test_ci_visible_receipts.py
       - benchmarks/structural_campaign/benchmark_native_case_replay.py
       - .github/workflows/publish-nova-to-ghcr.yaml
   workflow_dispatch: {}
@@ -90,6 +91,7 @@ jobs:
         run: |
           docker run --rm --entrypoint sh \
             -v "$PWD/tests:/validation/tests:ro" \
+            -v "$PWD/.github/workflows:/validation/.github/workflows:ro" \
             -v "$PWD/benchmarks:/benchmark-support/benchmarks:ro" \
             -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
             "${IMAGE_NAME}:nova-${GITHUB_SHA}" -c '
@@ -98,6 +100,7 @@ jobs:
           export PYTHONPATH="/src/src:/benchmark-support" &&
           python -c "import torch; from pathlib import Path; from gpx_recipe.preparation import completed_native_case as c; assert not str(Path(c.__file__).resolve()).startswith((\"/validation/\", \"/benchmark-support/\"))" &&
           python -m pytest -q -o cache_dir=/tmp/pytest-cache \
+            /validation/tests/test_ci_visible_receipts.py \
             /validation/tests/test_preparation_native_case_replay.py \
             /validation/tests/test_preparation_native_window_store.py \
             /validation/tests/test_preparation_p1_batched_structure_factors.py \
@@ -395,11 +398,14 @@ jobs:
       - name: Verify four-CPU Live handoff with the native worker runtime
         shell: bash
         run: |
+          NATIVE_HANDOFF_IMAGE="${IMAGE_NAME}:nova-native-handoff-${GITHUB_SHA}"
+          docker buildx build --load --file Dockerfile.symmetry --tag "$NATIVE_HANDOFF_IMAGE" .
           docker run --rm --cpus=4 --memory=8g --entrypoint sh \
             -v "$PWD:/validation:ro" -e GALAXY_SLOTS=4 -e GALAXY_MEMORY_MB=8192 \
             -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
-            ghcr.io/lalityadav07/impurity_detection_gsas_ver6@sha256:7922c6a5de3ddcd86b00497be3128441ecc2a9e94ab00b1cc12e1414408a97ea -c '
+            "$NATIVE_HANDOFF_IMAGE" -c '
           python -m pip install --quiet pytest==8.4.2 &&
+          python -c "from pathlib import Path; from gpx_recipe.symmetry.compiler import package_signature,source_inventory,digest; assert package_signature()==digest(source_inventory(Path(\"/validation/nova/src/gpx_recipe\"))), \"Native handoff worker differs from the current checkout\"" &&
           export PYTHONPATH="/validation/nova/src/gpx_recipe/symmetry/adapters:/validation/nova/src:${PYTHONPATH:+$PYTHONPATH:}/validation/tests/gpx_recipe" &&
           python -m pytest -q -o cache_dir=/tmp/pytest-cache --junitxml=/tmp/live-parallel.xml \
             /validation/tests/gpx_recipe/test_structural_parallel_snapshot_native.py \
