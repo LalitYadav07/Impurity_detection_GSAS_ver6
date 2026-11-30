@@ -1,5 +1,5 @@
 {
-  "base_commit": "4482d33004204dab8889fc5d3b3755985a47ab87",
+  "base_commit": "074265ef976f7b73c4e1b55b89a93e1f598c8cef",
   "files": {
     "nova/src/gpx_recipe/STUDIO-LICENSE": {
       "bytes": 1056,
@@ -1858,8 +1858,8 @@
       "sha256": "1b3df9a86ff27f5c6ff5e40b19d93602aa3a7f44bda4292b52740763bcfe04ac"
     },
     "tests/gpx_recipe/test_pnc_native_ci.py": {
-      "bytes": 4682,
-      "sha256": "28a45bfe5365241a32f0c47668ca6868aa6751e5dafdc971b993db3a307408ec"
+      "bytes": 4757,
+      "sha256": "fde16b99e5bf95edd294710005d6e65533951b0f4ea19a70d3fdd0c2ee3975b6"
     },
     "tests/gpx_recipe/test_pnc_qualification_support.py": {
       "bytes": 4757,

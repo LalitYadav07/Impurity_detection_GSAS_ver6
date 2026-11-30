@@ -10,7 +10,7 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW = ROOT/'.github/workflows/qualify-pnc-native.yml'
+WORKFLOW = ROOT/'.github/workflows/pxc-native-control.yaml'
 
 
 def document():
@@ -19,6 +19,7 @@ def document():
 
 def test_only_explicit_dispatch_and_no_publish_permission():
     d = document()
+    assert not (ROOT/'.github/workflows/qualify-pnc-native.yml').exists()
     assert d.get('on', d.get(True)) == {'workflow_dispatch': None}
     assert d['permissions'] == {'contents': 'read'}
     assert 'push:' not in WORKFLOW.read_text() and 'docker push' not in WORKFLOW.read_text()
