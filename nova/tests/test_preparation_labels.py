@@ -242,7 +242,7 @@ def test_validation_keeps_high_clean_recall_separate_from_poor_perturbed_recall(
         clean_native=dict(rows=100,top5=.97),simulated_observation=dict(rows=900,top5=.35)))
     rows=training_validation(library,entry)
     assert [(r['value'],r['count']) for r in rows]==[
-        ('97.0%','100 held-out patterns'),('35.0%','900 held-out patterns')]
+        ('Top-5 97.0%','100 held-out patterns'),('Top-5 35.0%','900 held-out patterns')]
     assert [r['title'] for r in rows]==['Clean native simulations','Simulated observation variants']
     assert seen==['entries/train/entry.json']
     assert training_validation(library,dict(entry,state='preparing'))==[]
@@ -258,8 +258,8 @@ def test_common_classes_cannot_hide_weak_class_recovery_in_validation(tmp_path):
     library,entry,_=validation_entry(tmp_path,dict(clean_native=dict(
         rows=1000,top5=.98,macro_top5=.51,worst_class_top5=.02)))
     row=training_validation(library,entry)[0]
-    assert row['value']=='98.0%'
-    assert row['detail']=='Class-balanced compatible hit: 51.0% · Lowest class compatible hit: 2.0%'
+    assert row['value']=='Top-5 98.0%'
+    assert row['detail'].startswith('Class-balanced compatible hit: 51.0% · Lowest class compatible hit: 2.0%')
 
 
 def test_ambiguous_pattern_hit_cannot_hide_loss_of_a_compatible_label(tmp_path):
@@ -271,8 +271,8 @@ def test_ambiguous_pattern_hit_cannot_hide_loss_of_a_compatible_label(tmp_path):
         rows=1,top5=1.,macro_top5=1.,worst_class_top5=1.,
         label_retention=dict(top5=meter.finish()))))
     row=training_validation(library,entry)[0]
-    assert row['value']=='100.0%'
-    assert row['detail']=='Each compatible label: 50.0% average · Lowest label: 0.0% · All labels retained: 0.0% of patterns'
+    assert row['value']=='Top-5 100.0%'
+    assert row['detail'].startswith('Each compatible label: 50.0% average · Lowest label: 0.0% · All labels retained: 0.0% of patterns')
     path=tmp_path/'entries/train/entry.json'
     document=json.loads(path.read_text())
     document['detail']['test']['observation_metrics']['partitions']['clean_native']['top5']=.5

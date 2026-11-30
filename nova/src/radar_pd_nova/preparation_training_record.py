@@ -8,6 +8,7 @@ from gpx_recipe.preparation.library import confined
 from gpx_recipe.preparation.structural_history import restore
 from gpx_recipe.preparation.tof_kernel_arrays import read_bounded
 from .preparation_labels import _entry_detail
+from .preparation_ranking_summary import metadata as ranking_metadata
 
 MAX_METADATA=2*1024**2
 DEVICES={'cpu':'CPU','mps':'Apple GPU (MPS)','cuda':'CUDA GPU'}
@@ -94,6 +95,9 @@ def describe(library,entry):
                 raise ValueError('Recorded target classes are invalid')
             value+=f' ({len(classes)} classes)'
         rows.append(dict(label='Synthetic test · top-1 / top-5',value=value))
+        context=ranking_metadata(model['test'],classes=classes,dataset=model.get('dataset'))
+        rows.append(dict(label='Ranking and target support',value=context['text']))
+        if context['note']:note+=' '+context['note']
         if model.get('prior_only_test') is not None:
             rows.append(dict(label='Prior-only reference · top-1 / top-5',
                 value=_accuracy_pair(model['prior_only_test'])))

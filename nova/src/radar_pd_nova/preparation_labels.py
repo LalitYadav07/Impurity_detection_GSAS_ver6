@@ -259,6 +259,8 @@ def training_validation(library, entry):
                 or not 0 <= recall <= 1):
             raise ValueError('Held-out simulation counts and recall need finite bounded values')
         if count:
+            from .preparation_ranking_summary import metadata as ranking_metadata
+            context=ranking_metadata(row,classes=detail.get('classes'),dataset=detail.get('dataset'))
             balanced=[]
             for field,label in [('macro_top5','Class-balanced compatible hit'),('worst_class_top5','Lowest class compatible hit')]:
                 if field not in row:continue
@@ -278,7 +280,13 @@ def training_validation(library, entry):
                 balanced=[f"Each compatible label: {retained['macro_label_retention']:.1%} average",
                     f"Lowest label: {retained['worst_class_label_retention']:.1%}",
                     f"All labels retained: {retained['all_compatible_retention']:.1%} of patterns"]
-            result.append(dict(title=title, value=f'{recall:.1%}',
+            first=row.get('top1')
+            if first is not None and (type(first)not in (int,float) or not math.isfinite(first) or not 0<=first<=recall):
+                raise ValueError('Recorded top-one recall is invalid')
+            value=f'Top-5 {recall:.1%}' if first is None else f'Top-1 {first:.1%} · Top-5 {recall:.1%}'
+            balanced.append(context['text'])
+            if context['note']:balanced.append(context['note'])
+            result.append(dict(title=title,value=value,
                 count=f'{count:,} held-out patterns',detail=' · '.join(balanced)))
     return result
 

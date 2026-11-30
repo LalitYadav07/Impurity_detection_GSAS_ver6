@@ -156,7 +156,7 @@ def libraries_panel(app):
                             html.Div('{{ line }}',v_for='(line,index) in item.rendering.details',key='index',style='max-width:560px')
                         with html.Details(v_if='item.validation && item.validation.length',classes='text-caption my-2'):
                             html.Summary('Held-out model validation',style='cursor:pointer')
-                            html.P('Top-five recall: at least one compatible space group appears among the first five. These are simulation results, not measured experimental accuracy.',classes='my-2',style='max-width:560px')
+                            html.P('Top-1 and top-5 count any compatible space group in the first one or five ranked entries. Ranked-class and target-support counts matter: top-5 includes every class when at most five are ranked. These are simulation results, not measured experimental accuracy.',classes='my-2',style='max-width:560px')
                             with html.Div(v_for='metric in item.validation',key='metric.title',classes='my-1'):
                                 html.Strong('{{ metric.title }}: {{ metric.value }}')
                                 html.Span(' · {{ metric.count }}')
