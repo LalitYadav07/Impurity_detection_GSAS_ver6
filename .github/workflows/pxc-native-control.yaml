@@ -1,0 +1,80 @@
+name: Public invented PXC native control
+
+on:
+  push:
+    branches:
+      - codex/pxc-native-control-20261130
+    paths:
+      - tests/gpx_recipe/pxc_native_control.py
+      - tests/gpx_recipe/test_pxc_native_control.py
+      - .github/workflows/pxc-native-control.yaml
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: public-pxc-native-control-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  invented-two-state-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      IMAGE: ghcr.io/lalityadav07/impurity_detection_gsas_ver6@sha256:608dfdece7bf37d2541867440bdb6366676d420c16313ab964fda4ec24c87aef
+    steps:
+      - name: Checkout diagnostic source
+        uses: actions/checkout@v4
+
+      - name: Pull the already-qualified immutable analysis image
+        run: docker pull "$IMAGE"
+
+      - name: Run bounded invented-data native comparison
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-pxc-receipts
+          docker image inspect --format '{{json .RepoDigests}}' "$IMAGE" > ci-pxc-receipts/image-digests.json
+          printf '%s\n' "$GITHUB_SHA" > ci-pxc-receipts/diagnostic-source.txt
+          sha256sum tests/gpx_recipe/pxc_native_control.py tests/gpx_recipe/test_pxc_native_control.py > ci-pxc-receipts/diagnostic-files.sha256
+          name="pxc-control-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          timeout --signal=TERM --kill-after=15s 120s \
+            docker run --rm --name "$name" --init --network none \
+              --cpus=1 --memory=8g --pids-limit=256 \
+              --read-only --tmpfs /tmp:rw,size=134217728 \
+              --entrypoint python \
+              -e HOME=/tmp -e MPLCONFIGDIR=/tmp/matplotlib \
+              -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
+              -e PYTHONDONTWRITEBYTECODE=1 \
+              -v "$PWD/tests/gpx_recipe/pxc_native_control.py:/validation/pxc_native_control.py:ro" \
+              -v "$PWD/ci-pxc-receipts:/receipts" \
+              "$IMAGE" /validation/pxc_native_control.py --output /receipts/native \
+              > ci-pxc-receipts/stdout.log 2> ci-pxc-receipts/stderr.log
+
+      - name: Bound retained outputs
+        id: bounded
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          root = Path('ci-pxc-receipts')
+          paths = list(root.rglob('*'))
+          assert all(not p.is_symlink() for p in paths), 'Unexpected output symlink'
+          files = [p for p in paths if p.is_file()]
+          size = sum(p.stat().st_size for p in files)
+          assert len(files) <= 80 and size <= 8 * 1024**2, (len(files), size)
+          print('Retained bounded public diagnostic files:', len(files), size)
+          PY
+
+      - name: Preserve the public diagnostic, including any failure
+        if: ${{ always() && steps.bounded.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-pxc-native-${{ github.sha }}
+          path: ci-pxc-receipts/
+          if-no-files-found: error
+          retention-days: 30
