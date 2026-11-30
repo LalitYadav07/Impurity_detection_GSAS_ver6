@@ -1,0 +1,110 @@
+"""Pure qualification-harness tests; never construct a GSAS-II context."""
+import ast
+import importlib
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace as NS
+
+import numpy as np
+import pytest
+
+import pnc_qualification_support as q
+
+
+def test_raw_comparison_arrays_are_retained_before_rejection(tmp_path):
+    out = q.Evidence(tmp_path/'evidence')
+    with pytest.raises(AssertionError):
+        out.compare('mismatch', np.array([1.]), np.array([2.]))
+    with np.load(out.root/'mismatch.npz', allow_pickle=False) as a:
+        assert a['actual'].tolist() == [1.] and a['expected'].tolist() == [2.]
+    assert json.loads((out.root/'FILES.json').read_text())['mismatch']['bytes'] > 0
+
+
+@pytest.mark.parametrize('actual', [np.array([np.nan]), np.array([np.inf]), np.array([1.], np.float32)])
+def test_nonfinite_or_dtype_mismatch_is_preserved_then_fails(tmp_path, actual):
+    out = q.Evidence(tmp_path/'evidence')
+    with pytest.raises(AssertionError):
+        out.compare('bad', actual, np.array([1.], np.float64))
+    assert (out.root/'bad.npz').is_file()
+
+
+def test_signed_zero_is_not_silently_accepted(tmp_path):
+    with pytest.raises(AssertionError):
+        q.Evidence(tmp_path/'e').compare('zeros', np.array([-0.]), np.array([0.]))
+
+
+def test_object_and_duplicate_evidence_are_rejected(tmp_path):
+    out = q.Evidence(tmp_path/'e')
+    with pytest.raises(ValueError): out.arrays('bad', value=np.array([{}], object))
+    out.arrays('good', value=np.array([1.]))
+    with pytest.raises(ValueError): out.arrays('good', value=np.array([1.]))
+
+
+def test_output_cap_precedes_allocation(tmp_path, monkeypatch):
+    out = q.Evidence(tmp_path/'e'); monkeypatch.setattr(q, 'MAX_OUTPUT_BYTES', 65537)
+    monkeypatch.setattr(np, 'savez', lambda *a, **k: pytest.fail('cap must reject before save'))
+    with pytest.raises(ValueError): out.arrays('oversize', value=np.arange(4.))
+
+
+def test_none_returning_sf_count_is_retained(tmp_path):
+    def sf(): return None
+    calls = q.Calls(tmp_path, {'structure_factor': sf})
+    with calls.stage('one_sf'): sf()
+    assert calls.entered == calls.returned == {'structure_factor': 1}
+    assert json.loads((tmp_path/'COUNTS.json').read_text())['stages'][0]['name'] == 'one_sf'
+
+
+def test_call_cap_stops_before_function_body(tmp_path):
+    bodies = []
+    def sf(): bodies.append(1)
+    calls = q.Calls(tmp_path, {'structure_factor': sf}, {'structure_factor': 0})
+    with pytest.raises(RuntimeError, match='before entry'):
+        with calls.stage('bounded'): sf()
+    assert bodies == [] and calls.entered['structure_factor'] == 1
+    assert (tmp_path/'COUNTS.json').is_file()
+
+
+def test_batch_rows_counted_and_bounded_before_kernel(tmp_path):
+    bodies = []
+    def batch(records): bodies.append(1); return np.zeros(3)
+    calls = q.Calls(tmp_path, {'batch': batch}, {'batch': 2, 'batch_kernel_rows': 3})
+    with calls.stage('first'): batch(NS(heights=np.zeros(2)))
+    assert calls.batch_kernel_rows == 2
+    with pytest.raises(RuntimeError, match='before entry'):
+        with calls.stage('second'): batch(NS(heights=np.zeros(2)))
+    assert bodies == [1] and calls.batch_kernel_rows_entered == 4
+
+
+def test_fixed_points_include_three_repeated_cells_and_singleton():
+    s = NS(radii=np.ones(5), mode_dimensions=2, cell_dimensions=3, check=lambda p: p)
+    p = q.points_for(s)
+    values, counts = np.unique(p[:, 2:], axis=0, return_counts=True)
+    assert sorted(counts.tolist()) == [1, 2, 2, 2]
+    assert p.shape == (7, 5) and np.count_nonzero(p[:, 0]) == 3
+
+
+@pytest.mark.parametrize('nm,nc', [(0, 3), (2, 0)])
+def test_fixture_must_retain_mode_and_cell_freedom(nm, nc):
+    with pytest.raises(ValueError): q.points_for(NS(radii=np.ones(nm+nc), mode_dimensions=nm, cell_dimensions=nc))
+
+
+def test_real_test_import_is_data_and_native_free(monkeypatch):
+    original = __import__
+    def guarded(name, *args, **kwargs):
+        if name == 'GSASII' or name.startswith('GSASII.'):
+            pytest.fail('native import during pure harness import')
+        return original(name, *args, **kwargs)
+    monkeypatch.setattr('builtins.__import__', guarded)
+    sys.modules.pop('pnc_native_qualification', None)
+    module = importlib.import_module('pnc_native_qualification')
+    assert 'Type:PNC' in module.INSTRUMENT and 'Er1 Er' in module.PARENT
+
+
+def test_native_test_is_explicit_not_default_collected():
+    path = Path(__file__).with_name('pnc_native_qualification.py')
+    assert not path.name.startswith('test_')
+    tree = ast.parse(path.read_text())
+    names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+    assert 'test_real_PNC_render_native_public_fixture' in names
+    assert 'DoNoFit' not in path.read_text() and 'importorskip' not in path.read_text()

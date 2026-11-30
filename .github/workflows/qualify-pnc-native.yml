@@ -1,0 +1,79 @@
+name: Qualify public PNC native forward adapter
+
+on:
+  workflow_dispatch:
+
+# This workflow builds and loads a private-to-job test image. It never pushes
+# an image, deploys, modifies an active worker, or accepts experimental inputs.
+permissions:
+  contents: read
+
+jobs:
+  public-pnc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build test-only image from the existing pinned Dockerfile
+        run: |
+          docker build --file Dockerfile.symmetry --tag pnc-native-qualification:local .
+          # Only the test runner is added. Preserve and compare the measured
+          # numerical stack before/after installing this test-only dependency.
+          printf '%s\n' \
+            'FROM pnc-native-qualification:local' \
+            'RUN python -c "from gpx_recipe.symmetry.runtime import native_stack; import json; json.dump(native_stack(),open(\"/tmp/pnc-before.json\",\"w\"))" && python -m pip freeze | grep -vi "^pytest==" > /tmp/pnc-freeze.txt && python -m pip install --constraint /tmp/pnc-freeze.txt pytest==8.4.2 && python -c "from gpx_recipe.symmetry.runtime import native_stack; import json; assert native_stack()==json.load(open(\"/tmp/pnc-before.json\"))"' \
+            > /tmp/Dockerfile.pnc-test
+          docker build --file /tmp/Dockerfile.pnc-test --tag pnc-native-qualification:test .
+          docker image inspect pnc-native-qualification:test --format '{{.Id}}' > /tmp/pnc-image-id
+      - name: Verify metadata then run one bounded public native test
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pnc-native-receipts
+          cp /tmp/pnc-image-id pnc-native-receipts/image-id.txt
+          name="pnc-native-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          timeout --signal=TERM --kill-after=15s 210s docker run --rm \
+            --name "$name" \
+            --runtime=runc --network=none --read-only --cpus=1 \
+            --memory=8g --memory-swap=8g --pids-limit=256 \
+            --cap-drop=ALL --security-opt=no-new-privileges \
+            --tmpfs /tmp:rw,nosuid,size=256m \
+            -v "$PWD/tests/gpx_recipe:/qualification/tests:ro" \
+            -v "$PWD/pnc-native-receipts:/qualification/output:rw" \
+            -e CUDA_VISIBLE_DEVICES= -e NVIDIA_VISIBLE_DEVICES=void \
+            -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
+            --entrypoint sh pnc-native-qualification:test -c '
+              export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}/qualification/tests"
+              python /qualification/tests/pnc_native_preflight.py \
+                /qualification/tests/controls/pnc-source-manifest.json /qualification/tests \
+                /qualification/output/PREFLIGHT.json &&
+              export PNC_QUALIFICATION_OUTPUT=/qualification/output/native &&
+              timeout --signal=TERM --kill-after=15s 180s python -m pytest -q \
+                -o cache_dir=/tmp/pytest-cache --basetemp=/tmp/pnc-test \
+                --junitxml=/qualification/output/NATIVE-TEST.xml \
+                /qualification/tests/pnc_native_qualification.py &&
+              python -c "import xml.etree.ElementTree as E; c=E.parse(\"/qualification/output/NATIVE-TEST.xml\").findall(\".//testcase\"); assert len(c)==1 and all(all(x.find(t) is None for t in (\"failure\",\"error\",\"skipped\")) for x in c)"
+            '
+      - name: Bound PNC evidence before retention
+        id: pnc_bounded
+        if: always()
+        run: |
+          python - <<'PY_LIMIT'
+          from pathlib import Path
+          root=Path('pnc-native-receipts')
+          assert root.is_dir() and not root.is_symlink()
+          entries=list(root.rglob('*'))
+          assert all(not p.is_symlink() and (p.is_file() or p.is_dir()) for p in entries)
+          files=[p for p in entries if p.is_file()]
+          assert len(files)<=512 and sum(p.stat().st_size for p in files)<=32*1024**2
+          PY_LIMIT
+      - name: Retain bounded PNC evidence even on failure
+        if: ${{ always() && steps.pnc_bounded.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pnc-native-qualification
+          path: pnc-native-receipts/
+          if-no-files-found: error
+          retention-days: 7
