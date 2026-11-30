@@ -17,6 +17,7 @@ import math
 import os
 from pathlib import Path
 import sys
+import traceback
 
 import numpy as np
 
@@ -36,7 +37,6 @@ OCCUPANCIES = (.8, 1.)
 UISO = (.012, .017)
 CELL = (4., 5., 6., 90., 90., 90.)
 PROFILE = ("#GSAS-II instrument parameter file\n"
-           "# Public invented software control, not measured data\n"
            "Type:PXC\nBank:1\nLam:1.54\nZero:0\nU:.12\nV:0\nW:.08\n"
            "X:0\nY:0\nZ:0\nSH/L:.002\nPolariz.:0\nAzimuth:0\n")
 
@@ -425,7 +425,9 @@ def run(output, *, _runtime=runtime, _context=create_context):
     except Unavailable as exc:
         result.update(status="unavailable", reason=str(exc))
     except Exception as exc:
-        result.update(status="failed", error_type=type(exc).__name__, reason=str(exc)[:1000])
+        result.update(status="failed", error_type=type(exc).__name__, reason=str(exc)[:1000],
+            traceback=[dict(file=f.filename, line=f.lineno, function=f.name)
+                       for f in traceback.extract_tb(exc.__traceback__, limit=12)])
     finally:
         sys.setprofile(old_profiler)
         save_json(output / "COUNTS.json", counts); save_json(output / "RESULT.json", result)
