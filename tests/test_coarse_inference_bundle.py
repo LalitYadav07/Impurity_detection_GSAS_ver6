@@ -51,6 +51,7 @@ def extract(header=None,data=None,**change):
 
 
 def descriptor(data):
+    from benchmarks.structural_campaign import typed_intermediate_features as I
     source=dict(path='source.json',bytes=1,sha256='2'*64)
     record=dict(schema='radar-source-bound-probe-context/v1',parent_frame=dict(path='frame.json',bytes=1,sha256=H),
         source_context=source,histogram_type='PXC',type_path=['instrument','type'],parent_path=['parent_frame'],
@@ -58,7 +59,12 @@ def descriptor(data):
     reference=dict(path='probe.json',bytes=1,sha256='4'*64)
     probe=dict(record=record,reference=reference,source_reference=source)
     identity=K.digest(dict(record=record,record_reference=reference,source_reference=source))
-    return dict(file='catalogue-0.json',**ref(data),identity=H,context_key=[H,'2'*64,identity],parent_id=H,probe=probe,actions=1)
+    return dict(file='catalogue-0.json',**ref(data),identity=H,context_key=[H,'2'*64,identity],parent_id=H,probe=probe,actions=1,catalogue_schema=I.SCHEMA)
+
+
+def fixture_catalogue_bytes():
+    from benchmarks.structural_campaign import typed_intermediate_features as I
+    return raw_json(dict(schema=I.SCHEMA))
 
 
 def public_kwargs():
@@ -76,7 +82,7 @@ def public_payload(kwargs=None):
 
 
 def bundle(directory):
-    kwargs=public_kwargs();payload=public_payload(kwargs);data=b'{"schema":"fixture"}'
+    kwargs=public_kwargs();payload=public_payload(kwargs);data=fixture_catalogue_bytes()
     digest=B.write_bundle(directory,payload,**kwargs,
         catalogues=[(descriptor(data),data)],provenance={'source_owner_sha256':H})
     return digest
@@ -182,7 +188,7 @@ class TestOwner(unittest.TestCase):
 class TestBundle(unittest.TestCase):
     def test_scalar_model_tensor_keeps_shape(self):
         with tempfile.TemporaryDirectory()as d:
-            data=b'{"schema":"fixture"}';kwargs=public_kwargs()
+            data=fixture_catalogue_bytes();kwargs=public_kwargs()
             payload=B.ModelPayload({'scale':np.array(.5,np.float32)},public_payload(kwargs).metadata,H,H)
             digest=B.write_bundle(d,payload,**kwargs,
                 catalogues=[(descriptor(data),data)],provenance={'source_owner_sha256':H})
@@ -264,7 +270,7 @@ class TestBundle(unittest.TestCase):
 
     def test_cumulative_catalogue_cap_before_write(self):
         with tempfile.TemporaryDirectory()as d:
-            data=b'{}';kwargs=public_kwargs();payload=public_payload(kwargs);a=descriptor(data);b=copy.deepcopy(a);b['context_key'][1]='5'*64
+            data=fixture_catalogue_bytes();kwargs=public_kwargs();payload=public_payload(kwargs);a=descriptor(data);b=copy.deepcopy(a);b['context_key'][1]='5'*64
             with patch.object(B,'MAX_CATALOGUE_TOTAL_BYTES',len(data)*2-1):
                 with self.assertRaisesRegex(ValueError,'Cumulative'):B.write_bundle(d,payload,**kwargs,
                     catalogues=[(a,data),(b,data)],provenance={'source_owner_sha256':H})
@@ -363,12 +369,20 @@ class TestRuntime(unittest.TestCase):
         from test_coarse_action_features import inputs
         from test_typed_intermediate_features import inventory
         cat=I.augment_features(F.compile_features(**inputs()),inventories=[inventory(period=2)])
+        self._catalogue_predictor_roundtrip(cat)
+    def test_synthetic_F_catalogue_predictor_roundtrip(self):
+        from benchmarks.structural_campaign import coarse_action_features as F
+        from test_coarse_action_features import inputs
+        self._catalogue_predictor_roundtrip(F.compile_features(**inputs(probe='PXC')))
+    def _catalogue_predictor_roundtrip(self,cat):
+        from benchmarks.structural_campaign import (coarse_action_ranker as S,ragged_candidate_ranker as R,
+            parent_candidate_contract as C)
         value=dict(schema=cat.schema,context_key=list(cat.context_key),identity=cat.identity,
             parent_features=cat.parent_features.tolist(),metadata=C.plain(cat.metadata),unscored=C.plain(cat.unscored),
             actions=[dict(key=list(a.key),group=list(a.group),values=a.values.tolist(),operations=a.operations.tolist(),aliases=list(a.aliases))for a in cat.actions])
         data=raw_json(value)
         desc=dict(file='catalogue-0.json',**ref(data),identity=cat.identity,context_key=list(cat.context_key),
-            parent_id=cat.context_key[0],probe=C.plain(cat.metadata['probe']),actions=len(cat.actions))
+            parent_id=cat.context_key[0],probe=C.plain(cat.metadata['probe']),actions=len(cat.actions),catalogue_schema=cat.schema)
         contract=R.input_contract(np.linspace(.5,12.,65),transform_identity=H)
         model=S.network(contract,head_kind='bilinear').eval()
         model.register_buffer('frozen_A_mean',torch.zeros((3,1)));model.register_buffer('frozen_A_scale',torch.ones((3,1)))
@@ -379,6 +393,7 @@ class TestRuntime(unittest.TestCase):
                 architecture=dict(name=S.ARCHITECTURE,head_kind='bilinear'),source_hashes=B.runtime_sources(),
                 runtime=dict(torch=str(torch.__version__),numpy=str(np.__version__)),catalogues=[(desc,data)],provenance={'source_owner_sha256':H})
             predictor=B.load_predictor(d,digest,expected_contexts=[cat.context_key])
+            self.assertIs(type(predictor._catalogues[cat.context_key]),type(cat))
             x=np.linspace(0,1,192,dtype=np.float32).reshape(1,3,64);mask=np.ones((1,64),bool)
             output=predictor.predict(x,mask,context_key=cat.context_key,probe_identity=cat.context_key[2],
                 histogram_type=cat.metadata['probe']['record']['histogram_type'],input_contract_identity=contract.identity)

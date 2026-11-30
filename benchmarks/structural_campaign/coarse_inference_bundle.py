@@ -21,7 +21,7 @@ import numpy as np
 
 from . import cached_training_checkpoint as K
 
-SCHEMA = 'radar-coarse-model-only-inference/v1'
+SCHEMA = 'radar-coarse-model-only-inference/v2-typed-catalogues'
 SCORE_SEMANTICS = ('Compatibility scores conditional on the scored catalogue; '
                    'not physical absence or maximal observed symmetry.')
 MAX_JSON_BYTES = 4 * 1024**2
@@ -353,8 +353,11 @@ def extract_model(state_bytes, archive_bytes, *, state_reference, archive_refere
 
 
 def _catalogue_descriptor(value):
-    required = {'file','bytes','sha256','identity','context_key','parent_id','probe','actions'}
+    from . import coarse_action_features as F,typed_intermediate_features as I
+    required = {'file','bytes','sha256','identity','context_key','parent_id','probe','actions','catalogue_schema'}
     if type(value) is not dict or set(value) != required: raise ValueError('Explicit catalogue descriptor required')
+    if type(value['catalogue_schema']) is not str or value['catalogue_schema'] not in (F.SCHEMA,I.SCHEMA):
+        raise ValueError('Unsupported catalogue schema')
     if (type(value['file']) is not str or re.fullmatch(r'catalogue-[0-9]+\.json',value['file']) is None
             or type(value['bytes']) is not int or not 0 < value['bytes'] <= MAX_CATALOGUE_BYTES
             or type(value['actions']) is not int or not 1 <= value['actions'] <= 4099
@@ -400,7 +403,10 @@ def write_bundle(directory, payload, *, input_contract, architecture, source_has
     descriptors=[]
     for i,(descriptor,data) in enumerate(catalogues):
         descriptor = dict(descriptor,file=f'catalogue-{i}.json'); _catalogue_descriptor(descriptor)
-        _reference(data,descriptor);descriptors.append(descriptor)
+        _reference(data,descriptor)
+        if _json(data,MAX_CATALOGUE_BYTES).get('schema')!=descriptor['catalogue_schema']:
+            raise ValueError('Catalogue payload schema differs from descriptor')
+        descriptors.append(descriptor)
     _catalogue_budget(descriptors,len(raw))
     if len({tuple(x['context_key']) for x in descriptors}) != len(descriptors):
         raise ValueError('Duplicate catalogue context')
@@ -529,7 +535,9 @@ def affine_input(features, valid, mean, scale):
 
 def _catalogue(value, descriptor):
     from . import coarse_action_features as F,parent_candidate_contract as C,typed_intermediate_features as I
-    if value.get('schema')!=I.SCHEMA:raise ValueError('Verified typed intermediate catalogue required')
+    _catalogue_descriptor(descriptor)
+    if type(value) is not dict or value.get('schema')!=descriptor['catalogue_schema']:
+        raise ValueError('Catalogue payload schema differs from descriptor')
     if (type(value.get('actions')) is not list or len(value['actions'])!=descriptor['actions']
             or value.get('context_key')!=descriptor['context_key'] or value.get('identity')!=descriptor['identity']
             or value.get('metadata',{}).get('probe')!=descriptor['probe']):
@@ -540,7 +548,8 @@ def _catalogue(value, descriptor):
                 or type(a.get('values')) is not list):raise ValueError('Bounded action array layout required')
         actions.append(F.ActionFeatures(tuple(a['key']),tuple(a['group']),F._array(a['values'],(F.ACTION_WIDTH,)),
             F._array(a['operations'],(len(a['operations']),F.OPERATION_WIDTH)),tuple(a['aliases'])))
-    cat=I.TypedIntermediateCatalogue(tuple(value['context_key']),F._array(value['parent_features'],(F.PARENT_WIDTH,)),
+    catalogue_type=I.TypedIntermediateCatalogue if descriptor['catalogue_schema']==I.SCHEMA else F.FeatureCatalogue
+    cat=catalogue_type(tuple(value['context_key']),F._array(value['parent_features'],(F.PARENT_WIDTH,)),
         tuple(actions),tuple(C.freeze(x)for x in value['unscored']),C.freeze(value['metadata']),value['identity'])
     cat.check()
     probe=descriptor['probe']
