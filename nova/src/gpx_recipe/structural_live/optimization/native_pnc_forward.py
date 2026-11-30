@@ -17,6 +17,8 @@ from .profile_cache import NativeProfileBank
 
 MAXIMUM_BYTES = 64 * 1024**2
 MAX_CELLS = 2
+NATIVE_SUMMARY_KINDS = dict(sumwYo='real', Nobs='count', Nrej='count', Next='count',
+    RestraintSum='real', RestraintTerms='count', Restraints='real_map', nRestraints='count_map')
 
 
 class PNCUnavailable(ValueError):
@@ -25,6 +27,34 @@ class PNCUnavailable(ValueError):
 
 def _cell(point, modes):
     return np.ascontiguousarray(point[modes:], dtype=np.float64).tobytes()
+
+
+def _summary_value(value, kind):
+    """Recognize only the non-bank outputs of pinned native errRefine."""
+    if kind in ('real_map','count_map'):
+        return (type(value)is dict and len(value)<=128
+            and all(type(k)is str and 0<len(k)<=128 and _summary_value(v,kind.removesuffix('_map'))
+                    for k,v in value.items()))
+    if isinstance(value,(bool,np.bool_)):
+        return False
+    if kind=='count':
+        return isinstance(value,(int,np.integer)) and 0<=value<2**63
+    if not isinstance(value,(int,float,np.integer,np.floating)):
+        return False
+    try:return np.isfinite(float(value)) and value>=0
+    except (ValueError,OverflowError):return False
+
+
+def _one_histogram(mapping, name):
+    """One actual bank plus typed native result summaries, never extra banks.
+
+    GSASIIstrMath.py 2921902f errRefine writes these eight keys after its
+    histogram loop. They do not denote additional histograms or inputs.
+    """
+    if type(mapping)is not dict or name not in mapping or type(mapping[name])is not dict:
+        return False
+    return all(k==name or k in NATIVE_SUMMARY_KINDS and _summary_value(v,NATIVE_SUMMARY_KINDS[k])
+               for k,v in mapping.items())
 
 
 def _numeric_bytes(*values):
@@ -92,7 +122,7 @@ class NativePNCForward:
         n._check(); self.batch._check()
         name = s.fast.slow.hist.name
         phase_name = s.fast.slow.phase.name
-        if len(n.parts) != 1 or set(n.histo_phases[0]) != {name} or set(n.histo_phases[1]) != {phase_name}:
+        if len(n.parts) != 1 or not _one_histogram(n.histo_phases[0],name) or set(n.histo_phases[1]) != {phase_name}:
             raise PNCUnavailable('One owned PNC phase and bank required')
         hist = n.histo_phases[0][name]; phase = n.histo_phases[1][phase_name]
         hfx = f":{hist['hId']}:"; pfx = f"{phase['pId']}::"; phfx = f"{phase['pId']}:{hist['hId']}:"
@@ -164,7 +194,13 @@ class NativePNCForward:
         except CaptureUnavailable as error:
             self.rejected.add(key); self.bypasses[str(error)] += 1
             return owned[-1] if owned else self._native(point, 'incomplete native capture')
-        self._scope()
+        try:
+            self._scope()
+        except (PNCUnavailable,CW.BatchUnavailable) as error:
+            # A complete native curve already exists. Preserve it if only
+            # fast-path admission fails; do not calculate this point again.
+            self.disabled=True;self.rejected.add(key);self.bypasses[str(error)]+=1
+            return curve
         refs = hist['Reflection Lists'][phase_name]['RefList']
         indices = [r[0] for r in rows]
         if indices != sorted(set(indices)) or not rows:

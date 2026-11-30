@@ -1,5 +1,5 @@
 {
-  "base_commit": "dba06a148a47c939b277415c5c14f5e4a6a3b933",
+  "base_commit": "7388606069412649de99c87e0636c451dca1de3a",
   "files": {
     "nova/src/gpx_recipe/STUDIO-LICENSE": {
       "bytes": 1056,
@@ -1450,8 +1450,8 @@
       "sha256": "65180816ca6d9b114132fa4529e5ffb6cc739f39c04c7ce2993d930a93cc6f9a"
     },
     "nova/src/gpx_recipe/structural_live/optimization/native_pnc_forward.py": {
-      "bytes": 14995,
-      "sha256": "027e27b95b0823ecf7391cf196668ea85e6da89f504783c7b08325dd832b46a8"
+      "bytes": 16743,
+      "sha256": "c4378b0820c2d6f060c32513e554659bffb1a7dfcf030f470423e14fd6c8e9ee"
     },
     "nova/src/gpx_recipe/structural_live/optimization/native_profile_capture.py": {
       "bytes": 14111,
@@ -1866,8 +1866,8 @@
       "sha256": "3be808d53e116cf7b2ab6bcb6bf2e25e88fa976cfdba5b03e46c72498cc2863f"
     },
     "tests/gpx_recipe/test_native_pnc_forward.py": {
-      "bytes": 11564,
-      "sha256": "bbbe407d2785d7dada4d049cf6534545cb0ff5f348e1662225548c6310d25bc4"
+      "bytes": 13945,
+      "sha256": "cbf57a6a03ded74a92de0bc4a61e04f1e24989e5d2a985a7bae7b1f05e9adf8f"
     },
     "tests/gpx_recipe/test_pnc_capture_diagnostic.py": {
       "bytes": 1397,

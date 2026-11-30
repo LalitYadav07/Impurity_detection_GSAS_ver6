@@ -227,3 +227,47 @@ def test_one_bin_vector_is_not_assumed_to_be_native_scalar_noop(source,monkeypat
     monkeypatch.setattr(p,'capture_rietveld_response',capture)
     e=engine(source);e.evaluate([0.,0.])
     assert s.full_calls==1 and not e.cache and e.bypasses['Unproved one-bin PNC return']==1
+
+
+def native_summaries():
+    return dict(sumwYo=np.float64(701.),Nobs=np.int64(701),Nrej=0,Next=0,
+        RestraintSum=0.,RestraintTerms=0,Restraints={'SH-Pref.Ori.':0.,'PWLref':0.},
+        nRestraints={'SH-Pref.Ori.':0,'PWLref':0})
+
+
+def test_native_post_profile_summaries_are_not_additional_banks(source):
+    s,_=source;original=s.native
+    def native(point):
+        value=original(point);s.fast.native.histo_phases[0].update(native_summaries());return value
+    s.native=native;e=engine(source);first=e.evaluate([0.,0.])
+    assert s.full_calls==1 and len(e.cache)==1 and not e.disabled
+    actual=e.evaluate([.2,0.]);assert s.full_calls==1 and e.hits==1
+    np.testing.assert_array_equal(actual,native([.2,0.]))
+    assert np.isfinite(first).all()
+
+
+@pytest.mark.parametrize('change',['extra_bank','extra_phase','unknown','bool_count','nan_sum','nested_map','bad_map_count'])
+def test_bad_post_capture_ownership_preserves_completed_curve_without_recompute(source,change):
+    s,_=source;original=s.native;completed=[]
+    def native(point):
+        value=original(point);completed.append(value.copy());histograms=s.fast.native.histo_phases[0]
+        histograms.update(native_summaries())
+        if change=='extra_bank':histograms['PWDR second bank']={'hId':1}
+        elif change=='extra_phase':s.fast.native.histo_phases[1]['second phase']={'pId':1}
+        elif change=='unknown':histograms['unrecognised_summary']=0.
+        elif change=='bool_count':histograms['Nobs']=True
+        elif change=='nan_sum':histograms['sumwYo']=float('nan')
+        elif change=='nested_map':histograms['Restraints']={'bank':{'hId':1}}
+        else:histograms['nRestraints']={'PWLref':.5}
+        return value
+    s.native=native;e=engine(source);value=e.evaluate([0.,0.])
+    assert s.full_calls==1 and e.disabled and not e.cache and np.isfinite(value).all()
+    np.testing.assert_array_equal(value,completed[0])
+    assert e.native_calls==1 and e.bypasses['One owned PNC phase and bank required']==1
+
+
+@pytest.mark.parametrize('name,value',[('Nobs',True),('sumwYo',float('inf')),
+    ('Restraints',{'fake_bank':{'Data':[]}}),('arbitrary',0),('Nrej',-1),('nRestraints',{'PWLref':False})])
+def test_invalid_initial_summary_rejects_before_any_native_call(source,name,value):
+    s,_=source;s.fast.native.histo_phases[0][name]=value
+    assert engine(source)is None and s.full_calls==0
