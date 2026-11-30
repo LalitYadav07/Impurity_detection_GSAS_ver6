@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import tempfile
 import time
+import stat
 
 import numpy as np
 
@@ -26,6 +27,8 @@ WORKLOAD_ORDER = (('repeated32','paired8','unique8'), ('paired8','unique8','repe
 MAXIMUM_PROFILES = 512
 MAXIMUM_OUTPUT_BYTES = 32*1024**2
 MAXIMUM_FILES = 512
+ATOMIC_JSON_TEMPORARIES = frozenset(name+'.tmp' for name in
+    ('PROGRESS.json','CASE.json','CHILD.json','RESULT.json','PREFLIGHT.json','PARITY.json','SUMMARY.json'))
 
 
 def write_json(path, value):
@@ -38,16 +41,28 @@ def write_json(path, value):
 
 
 def retention(root):
-    files = []
-    for path in Path(root).rglob('*'):
-        if path.is_symlink():
+    root=Path(root)
+    if not stat.S_ISDIR(root.lstat().st_mode):
+        raise ValueError('Timing output root must be an ordinary directory')
+    count=size=0
+    for path in root.rglob('*'):
+        try:
+            observed=path.lstat()
+        except FileNotFoundError:
+            # write_json atomically replaces only these known private
+            # temporaries. A concurrent rename may remove the directory
+            # entry between scandir and lstat; stable outputs must not vanish.
+            if path.name in ATOMIC_JSON_TEMPORARIES:continue
+            raise
+        if stat.S_ISLNK(observed.st_mode):
             raise ValueError('Timing output must not contain symbolic links')
-        if path.is_file():
-            files.append(path)
-    size = sum(p.stat().st_size for p in files)
-    if len(files)>MAXIMUM_FILES or size>MAXIMUM_OUTPUT_BYTES:
+        if stat.S_ISREG(observed.st_mode):
+            count+=1;size+=observed.st_size
+        elif not stat.S_ISDIR(observed.st_mode):
+            raise ValueError('Timing output contains an unsupported file type')
+    if count>MAXIMUM_FILES or size>MAXIMUM_OUTPUT_BYTES:
         raise ValueError('Timing output retention exceeded')
-    return dict(files=len(files), bytes=size)
+    return dict(files=count, bytes=size)
 
 
 class Deadline:

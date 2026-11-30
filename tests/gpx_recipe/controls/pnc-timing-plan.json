@@ -991,7 +991,7 @@
       "workload": "repeated32"
     }
   ],
-  "execution_authorized": true,
+  "execution_authorized": false,
   "expected_counts": {
     "SF_derived": 850,
     "children": 15,
@@ -1024,6 +1024,6 @@
   "records_commit": "7c27f7396709187e55c0ac42717f22030d8203f2",
   "schema": "radar-PNC-timing-execution/v1",
   "scientific_scope": "One public invented ErSi PNC fixture; no observed/private data, fitting or training.",
-  "source_manifest_sha256": "9ac1ce4edc07c0d310b4a2e04f7e1cf430c899577f56b6deddb527a394762f84",
+  "source_manifest_sha256": "bb96e935666b7aca7990485d7d042205e679a60ec52e32dab5cae668791308a9",
   "timing_scope": "Keep instrumented total and persistence-exclusive compute estimate separate; no application latency or general speedup claim."
 }

@@ -1890,8 +1890,8 @@
       "sha256": "d0c3e54f53e1f3c9b68ab9f8ceba5e8561c0219d02eb8130d2251090b84fea6a"
     },
     "tests/gpx_recipe/pnc_timing_driver.py": {
-      "bytes": 19687,
-      "sha256": "cff26a9a9d1d58049e43a1fd84a989975a5e9c05908c0ef424bc4adfad84d1d4"
+      "bytes": 20501,
+      "sha256": "74bd3d1a68429a73894ae7ecddbcb5dc0226bcac72e3e5ee4602fad9662e4c9c"
     },
     "tests/gpx_recipe/pnc_timing_isolation.py": {
       "bytes": 5263,
@@ -1934,12 +1934,16 @@
       "sha256": "52dc7bcbfcbbffc5429773c877cb1ccdecbcb845b87cc44cd39216d7f0fd9dfa"
     },
     "tests/gpx_recipe/test_pnc_timing_controller.py": {
-      "bytes": 7131,
-      "sha256": "e3d9cc162a555b92c8b1b056ae948b1cdcff34ab8031477e7d376f2e44ac5fb8"
+      "bytes": 7218,
+      "sha256": "51c90ca805908659037e775867a04e4f520a48a05c0154df2d83e33679263890"
     },
     "tests/gpx_recipe/test_pnc_timing_driver.py": {
       "bytes": 13525,
       "sha256": "39e4df6161d345b94c4ea5a5a848519b5d7ef3b2b2d7d61917f77f4bb5138dfe"
+    },
+    "tests/gpx_recipe/test_pnc_timing_retention.py": {
+      "bytes": 2745,
+      "sha256": "f2e21d53750cfdd00b45577a3856effdb243ac54d98b7ce0f3af6dfa355a4103"
     }
   },
   "schema": "radar-installed-PNC-qualification-source/v1",

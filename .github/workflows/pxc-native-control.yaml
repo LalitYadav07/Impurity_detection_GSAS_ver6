@@ -113,9 +113,10 @@ jobs:
                 --junitxml=/qualification/output/TIMING-UNIT.xml \
                 /workspace/tests/gpx_recipe/test_pnc_timing_driver.py \
                 /workspace/tests/gpx_recipe/test_pnc_timing_controller.py \
+                /workspace/tests/gpx_recipe/test_pnc_timing_retention.py \
                 /workspace/tests/gpx_recipe/test_pnc_native_ci.py \
                 /workspace/tests/gpx_recipe/test_pnc_raw_qualification.py &&
-              python -c "import xml.etree.ElementTree as E; c=E.parse(\"/qualification/output/TIMING-UNIT.xml\").findall(\".//testcase\"); assert len(c)==73 and len({(x.get(\"classname\"),x.get(\"name\")) for x in c})==73 and all(all(x.find(t) is None for t in (\"failure\",\"error\",\"skipped\")) for x in c)" &&
+              python -c "import xml.etree.ElementTree as E; c=E.parse(\"/qualification/output/TIMING-UNIT.xml\").findall(\".//testcase\"); assert len(c)==77 and len({(x.get(\"classname\"),x.get(\"name\")) for x in c})==77 and all(all(x.find(t) is None for t in (\"failure\",\"error\",\"skipped\")) for x in c)" &&
               python /workspace/tests/gpx_recipe/pnc_timing_controller.py --run \
                 /workspace/tests/gpx_recipe/controls/pnc-timing-plan.json /qualification/output/timing
             '

@@ -110,6 +110,7 @@ def test_timing_workflow_is_separate_bounded_manual_only():
                      'pnc-timing-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}']:
         assert fragment in new['run']
     assert 'docker push' not in new['run'] and 'audit/' not in new['run']
+    assert 'test_pnc_timing_retention.py' in new['run'] and 'len(c)==77' in new['run']
 
 
 def test_plan_manifest_source_binding_and_hold_are_exact():
