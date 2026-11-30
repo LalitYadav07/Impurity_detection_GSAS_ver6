@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import random
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -324,6 +325,20 @@ class TestRuntime(unittest.TestCase):
         y=B.affine_input(x,mask,mean,scale);self.assertTrue((y[:,:,0]==0).all());self.assertTrue((y[:,:,1:]==.25).all())
     def test_affine_all_masked_rejected(self):
         with self.assertRaises(ValueError):B.affine_input(np.ones((1,3,64),np.float32),np.zeros((1,64),bool),np.zeros((3,1),np.float32),np.ones((3,1),np.float32))
+    def test_unscored_dispositions_returned_unchanged(self):
+        context=(H,'2'*64,'3'*64);unscored=({'artifact_identity':'4'*64,'reason':'unsupported static descriptor'},)
+        cat=SimpleNamespace(unscored=unscored,metadata={'probe':{'record':{'histogram_type':'PXC'}}},
+            actions=(SimpleNamespace(group=(1,1,1),key=(H,'5'*64)),))
+        model=SimpleNamespace(input_contract=SimpleNamespace(identity=H,q_edges=np.linspace(.5,12.,65)),
+            frozen_A_mean=torch.zeros((3,1)),frozen_A_scale=torch.ones((3,1)),
+            encoder=SimpleNamespace(embedding=lambda values,valid:torch.zeros((len(values),128))),
+            _score_context=lambda embedding,catalogue,chunk:torch.zeros((len(embedding),1)))
+        predictor=B.CoarsePredictor(model,{}, {context:cat})
+        result=predictor.predict(np.ones((1,3,64),np.float32),np.ones((1,64),bool),context_key=context,
+            probe_identity=context[2],histogram_type='PXC',input_contract_identity=H)
+        self.assertIs(result['unscored'],unscored)
+        self.assertEqual(result['score_semantics'],B.SCORE_SEMANTICS)
+        self.assertIn('not physical absence',result['score_semantics'])
     def test_pinned_dependency_inventory(self):
         names=B.runtime_sources()
         for name in ('benchmarks.structural_campaign.invariant_displacement_contract','gpx_recipe.structural_live.optimization.physical_prior_geometry','gpx_recipe.preparation.structural_attention_pool'):

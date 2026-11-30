@@ -22,6 +22,8 @@ import numpy as np
 from . import cached_training_checkpoint as K
 
 SCHEMA = 'radar-coarse-model-only-inference/v1'
+SCORE_SEMANTICS = ('Compatibility scores conditional on the scored catalogue; '
+                   'not physical absence or maximal observed symmetry.')
 MAX_JSON_BYTES = 4 * 1024**2
 MAX_ARCHIVE_BYTES = 128 * 1024**2
 MAX_TENSOR_BYTES = 64 * 1024**2
@@ -573,7 +575,8 @@ class CoarsePredictor:
             probs=torch.softmax(W._group_scores(working,indices),dim=1)
         if not torch.isfinite(logits).all() or not torch.isfinite(probs).all():raise ValueError('Nonfinite inference output')
         return dict(action_logits=logits.numpy().copy(),probabilities=probs.numpy().copy(),
-                    groups=groups,action_keys=tuple(a.key for a in cat.actions),context_key=context)
+                    groups=groups,action_keys=tuple(a.key for a in cat.actions),context_key=context,
+                    unscored=cat.unscored,score_semantics=SCORE_SEMANTICS)
 
 
 def _load_predictor(directory, manifest_sha256, *, expected_contexts):
