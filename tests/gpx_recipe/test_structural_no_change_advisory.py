@@ -94,14 +94,13 @@ def test_both_exact_equality_conditions_are_required(monkeypatch,change):
     assert result['ranking_available'] is True and len(calls)==1
 
 
-@pytest.mark.parametrize('compatible',[True,False])
-def test_worker_preserves_unavailable_reason_through_ui_without_bypassing_checks(tmp_path,monkeypatch,compatible):
+def worker_unavailable_case(tmp_path,monkeypatch,compatible):
+    """Shared mocked worker return; no dependency on the separately packaged UI."""
     from gpx_recipe.preparation import structural_ranking_native as native
     from gpx_recipe.preparation import structural_ranking_hints as hints
     from gpx_recipe.preparation import structural_hints,reference,structural_domain
     from gpx_recipe.structural_live import native as runtime
     from gpx_recipe.symmetry import worker
-    from radar_pd_nova.structural_ranking_labels import describe
     checked=[];reason='The reference and current pattern have no difference in the supported Q bins; retain the reference and every native hypothesis'
     protocol=dict(kind='structural',source=dict(path='source.gpx',sha256='a'*64),
         implementation_sha256='b'*64,magnetic_function_sha256='c'*64,
@@ -140,6 +139,19 @@ def test_worker_preserves_unavailable_reason_through_ui_without_bypassing_checks
         return dict(ranking_available=False,support=None,reason=reason)
     monkeypatch.setattr(hints,'rank',unavailable)
     result=native.rank_gpx(tmp_path,protocol,tmp_path/'output')
+    return result,protocol,checked,reason
+
+
+@pytest.mark.parametrize('compatible',[True,False])
+def test_worker_preserves_unavailable_reason_without_bypassing_checks(tmp_path,monkeypatch,compatible):
+    import builtins
+    original_import=builtins.__import__
+    def worker_import(name,*args,**kwargs):
+        if name=='radar_pd_nova' or name.startswith('radar_pd_nova.'):
+            raise AssertionError('Worker test must not depend on the UI package')
+        return original_import(name,*args,**kwargs)
+    monkeypatch.setattr(builtins,'__import__',worker_import)
+    result,protocol,checked,reason=worker_unavailable_case(tmp_path,monkeypatch,compatible)
     validate(result,protocol)
     assert result['ranking_available'] is False and result['candidate_order']==['parent','child']
     assert result['families']==[] and result['entry_id'] is result['bank'] is None
@@ -148,8 +160,10 @@ def test_worker_preserves_unavailable_reason_through_ui_without_bypassing_checks
     assert result['checks'][0]['status']==('inference_unavailable'if compatible else'incompatible')
     if compatible:
         assert checked.index('physical_context')<checked.index('observed')<checked.index('rank')
-        assert reason in describe(result)
+        assert result['checks'][0]['reason']==reason
+        assert reason in result['reason']
     else:
         assert 'rank'not in checked and 'observed'not in checked
-        assert 'Prepared bank profile differs'in describe(result)
-        assert 'no difference'not in describe(result)
+        assert result['checks'][0]['reason']=='Prepared bank profile differs'
+        assert 'Prepared bank profile differs'in result['reason']
+        assert 'no difference'not in result['reason']

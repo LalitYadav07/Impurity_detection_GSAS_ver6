@@ -480,6 +480,7 @@ jobs:
             /validation-tests/test_structural_stream.py \
             /validation-tests/test_structural_snapshot_transport.py \
             /validation-tests/test_structural_snapshot_ranking.py \
+            /validation-tests/test_structural_no_change_labels.py \
             /validation-tests/test_structural_live_ui.py &&
           python /validation-tests/verify_installed_ranking_ui.py junit \
             --xml /receipts/preparation.xml --output /receipts/ui-139-tests.json'
