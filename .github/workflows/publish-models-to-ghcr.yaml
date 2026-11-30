@@ -144,6 +144,7 @@ jobs:
             /validation/tests/test_preparation_forced_symmetry_certificate.py \
             /validation/tests/gpx_recipe/test_profile_dispatch.py \
             /validation/tests/gpx_recipe/test_native_cw_peak_batch.py \
+            /validation/tests/gpx_recipe/test_native_cw_capability_probe.py \
             /validation/tests/gpx_recipe/test_structural_no_change_advisory.py'
       - name: Verify CUDA image and device-independent recovery contracts
         if: inputs.image_variant == 'preparation-cuda'

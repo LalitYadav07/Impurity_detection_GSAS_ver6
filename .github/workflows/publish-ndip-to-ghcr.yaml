@@ -109,8 +109,9 @@ jobs:
             /validation/tests/test_preparation_forced_symmetry_certificate.py \
             /validation/tests/gpx_recipe/test_profile_dispatch.py \
             /validation/tests/gpx_recipe/test_native_cw_peak_batch.py \
+            /validation/tests/gpx_recipe/test_native_cw_capability_probe.py \
             /validation/tests/gpx_recipe/test_structural_no_change_advisory.py &&
-          python -c "import xml.etree.ElementTree as E; cases=E.parse(\"/receipts/helpers.xml\").findall(\".//testcase\"); assert len(cases)==252 and len({(c.get(\"classname\"),c.get(\"name\")) for c in cases})==252 and all(c.find(k) is None for c in cases for k in (\"failure\",\"error\",\"skipped\")), \"All252 installed NDIP helper cases must pass\""'
+          python -c "import xml.etree.ElementTree as E; cases=E.parse(\"/receipts/helpers.xml\").findall(\".//testcase\"); assert len(cases)==276 and len({(c.get(\"classname\"),c.get(\"name\")) for c in cases})==276 and all(c.find(k) is None for c in cases for k in (\"failure\",\"error\",\"skipped\")), \"All276 installed NDIP helper cases must pass\""'
 
       - name: Retain installed NDIP helper receipts
         if: always()
