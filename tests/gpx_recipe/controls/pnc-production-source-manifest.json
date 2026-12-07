@@ -77,8 +77,8 @@
       "sha256": "1b672f688c091759ff7b9ecc82a9dc6ae49c3faf739816d6d3ce98f328c40307"
     },
     "nova/src/gpx_recipe/contracts.py": {
-      "bytes": 17617,
-      "sha256": "38a079e82c1fda380915ea6d16edd60803206ed12923427eab87f23309214f0a"
+      "bytes": 17945,
+      "sha256": "03e54511627b0d3508f42ff7a56f963d8855565db6f3f112ddf7d0899054eb17"
     },
     "nova/src/gpx_recipe/convergence.py": {
       "bytes": 6518,
@@ -93,8 +93,8 @@
       "sha256": "7744934a6ca6a354da9af58f513aacc438aa5a627a9851299482c0f3a928cf3b"
     },
     "nova/src/gpx_recipe/execution.py": {
-      "bytes": 33217,
-      "sha256": "c2312d1d10f0e174a551e63895e79fe72a0bfd9f5fa8c5cacc967995204f0fcd"
+      "bytes": 33744,
+      "sha256": "5ced2510da04af05ebd5b798c6c4a54e4162b579adf9a1753e7e109cca83a78a"
     },
     "nova/src/gpx_recipe/fit_domain.py": {
       "bytes": 3749,
@@ -109,16 +109,16 @@
       "sha256": "6a76d2caf735d8aa492e4cd13474aa7138186ebe54b5ad556c6200932de658d7"
     },
     "nova/src/gpx_recipe/intent.py": {
-      "bytes": 12225,
-      "sha256": "7a334c95315da71110b3a15367e326951ebc0a6e27271edc76721cd40ba0926c"
+      "bytes": 12328,
+      "sha256": "5714a4c35f412785cb7de47c54497d624add8fa899a25ae2017e41a40b5a024f"
     },
     "nova/src/gpx_recipe/jobs.py": {
       "bytes": 7736,
       "sha256": "9968e8f4ccaa170b82bbe1b4c8fb4718bde08938a082ba388b66456b143aef5b"
     },
     "nova/src/gpx_recipe/knowledge.json": {
-      "bytes": 18264,
-      "sha256": "0add030ebabf2e57c5a667efe357153197974a85e872c1debd811699f8e06d62"
+      "bytes": 18363,
+      "sha256": "ae841258e53c0223110ce70ca22b6c5e9d824b037159404a5e5bdfc5bf3e2e7e"
     },
     "nova/src/gpx_recipe/live/__init__.py": {
       "bytes": 157,
@@ -329,8 +329,8 @@
       "sha256": "8932f18c81a453524ce43f970b6e30d4957ca7ae34841648d961d1f197135425"
     },
     "nova/src/gpx_recipe/planner.py": {
-      "bytes": 23240,
-      "sha256": "e4032caa046872776048c18ba2c10125a611ee2979c513a7b6795874748dea4b"
+      "bytes": 25411,
+      "sha256": "5a1db8b99cb1b9158d2730647e2517880775d2ae763b832f192e3b80af15e74c"
     },
     "nova/src/gpx_recipe/planning/__init__.py": {
       "bytes": 121,
@@ -1265,8 +1265,8 @@
       "sha256": "6f3031732b2ab02701eb3b5ec1a2b17b45670cd84ae18c5100d6f203080315f6"
     },
     "nova/src/gpx_recipe/schema.py": {
-      "bytes": 5089,
-      "sha256": "cda6dea8a9b20a9a49a012fd4ec2bcccd5495347fe663d72c373e5911f882527"
+      "bytes": 5121,
+      "sha256": "93dbdfd2d1763500d3e9062ffb0173138f13bad00e2a23dd6d4dab9d8f3b3ee5"
     },
     "nova/src/gpx_recipe/setup_context.py": {
       "bytes": 3274,
@@ -1625,8 +1625,8 @@
       "sha256": "9ba0a70551d722e409321f16d872feb11b41ed1c1bdf266a6685a3c7ae86031b"
     },
     "nova/src/gpx_recipe/symmetry/contracts.py": {
-      "bytes": 17453,
-      "sha256": "560aa346e7ac6511a61dc205c144c113c1b19e8d582ed7ec6416b5bde8702a42"
+      "bytes": 17801,
+      "sha256": "51eee27e9a71354f75a721b83eefb5992f0b3bf8039807455cf05b35cef80644"
     },
     "nova/src/gpx_recipe/symmetry/discovery.py": {
       "bytes": 4390,
@@ -1789,8 +1789,8 @@
       "sha256": "f9850c482ab13833adec1b6b975e52a4bdabd9d3ff1375fc8e0a8883e2af0453"
     },
     "nova/src/gpx_recipe/symmetry/templates.py": {
-      "bytes": 6247,
-      "sha256": "7a7c1b761746eb7c44fba0b5c40b725203a0e30d279d953c278fd26fb8949276"
+      "bytes": 6107,
+      "sha256": "e0a15a3e93902c7fe11bbf2323b78c717f0fbc99b99676ccf90e2027db655afd"
     },
     "nova/src/gpx_recipe/symmetry/vendor/GSAS-II-LICENSE": {
       "bytes": 3495,
@@ -1825,8 +1825,8 @@
       "sha256": "80bd883799d891fbdfc911ae16e8f831f11f083028be375ed98db81f6a5efe4e"
     },
     "nova/src/gpx_recipe/tof_profile.py": {
-      "bytes": 4482,
-      "sha256": "7b875fa94622261ca66507093bd587987daf845bda2fbbf9cee5d5d92613fd8a"
+      "bytes": 8293,
+      "sha256": "67be13ca183d8233eea3ce44585945da4e48e21ddb989925c431bff3a7fd64bc"
     },
     "nova/src/gpx_recipe/usage.py": {
       "bytes": 4782,
@@ -1841,8 +1841,8 @@
       "sha256": "066e1a59e2a45b49a1a6be7668079ccd67c4538773af438aca413739974d0541"
     },
     "nova/src/gpx_recipe/worker.py": {
-      "bytes": 10268,
-      "sha256": "64bcaee6a53a79ed7fd5f13a287516b692c8d7dc6ce1241f7944fbcf3c795d28"
+      "bytes": 11907,
+      "sha256": "41ff3da20c579769cdeb1e210c74440b62768aebc35a6cd3c0c1d6aefa0f657d"
     },
     "tests/gpx_recipe/data/synthetic-ersi-cmcm-isodistort.cif": {
       "bytes": 4181,
@@ -1873,8 +1873,8 @@
       "sha256": "1cb9c939b4d6db6c70669be57c589438f3b0574320b921195a0bb2d1f1cdc647"
     },
     "tests/gpx_recipe/test_pnc_production_contract.py": {
-      "bytes": 5137,
-      "sha256": "011250472bf62924565d06561220500c2f4f344bba875e7d4148f16d116edbae"
+      "bytes": 5265,
+      "sha256": "fc57bf4db4152af89f4c03eb73da0cfadf2ae1407d090899f2f198e6c288f881"
     }
   },
   "native_functions": {
@@ -1883,5 +1883,5 @@
     "getPowderProfile": "caa9e0aac821043004b54a2382008b2c0d04abb97ac8b057d57be6044880944d"
   },
   "schema": "radar-PNC-production-native-source/v1",
-  "scientific_signature": "63e4b85263edb177835ab6e53cfb76f52d925b38a0bc68e3ea414f22b7b08028"
+  "scientific_signature": "ef06202a4bea99ab779e7bc64e7df1a45d0103356b4b26f3f08ad03a29a7df2b"
 }
