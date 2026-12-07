@@ -36,8 +36,9 @@ def test_custom_scan_selection_is_exact_and_source_scoped(model):
     assert set(template['seen_ids'])=={'first','second'}
     with pytest.raises(ValueError,match='sample, bank'):
         make_template(p,context,first,options,origin='radar',existing='custom',selected_ids=['first','other'])
-    with pytest.raises(ValueError,match='starting scan'):
-        make_template(p,context,first,options,origin='radar',existing='custom',selected_ids=['second'])
+    subset=make_template(p,context,first,options,origin='radar',existing='custom',selected_ids=['second'])
+    assert subset['existing_ids']==['second']
+    assert subset['protocol']['source']['sha256']==p['source']['sha256']
 
 
 def test_shared_capture_is_once_thin_portable_and_tamper_checked(model,tmp_path):

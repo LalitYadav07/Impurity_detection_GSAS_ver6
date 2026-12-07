@@ -181,14 +181,22 @@ def _profile_blocks(text):
             for pair in line.split(';'):
                 if ':' not in pair:continue
                 key,value=pair.split(':',1);key=key.strip()
-                if key in fields:raise ValueError('Duplicate parameter or ambiguous GSAS-II profile block')
+                if key in fields:raise ValueError(f'Duplicate parameter {key!r} in a GSAS-II profile block; remove the ambiguity or choose a corrected profile')
                 fields[key]=value.strip()
         if not fields:continue
         required={'Type','Bank','difC','2-theta','alpha','beta-0','beta-1','sig-0','sig-1','sig-2'}
-        if not required.issubset(fields) or fields.get('Type')!='PNT':
-            raise ValueError('Profile must contain complete neutron TOF peak-shape parameters')
-        numeric={k:float(v) for k,v in fields.items() if k!='Type'}
-        if not all(math.isfinite(v) for v in numeric.values()):raise ValueError('Nonfinite neutron TOF profile parameter')
+        missing=sorted(required-fields.keys())
+        if missing:
+            raise ValueError('Profile must contain complete neutron TOF peak-shape parameters; missing: '+', '.join(missing)+'. Choose a complete PNT .instprm file.')
+        if fields.get('Type')!='PNT':
+            raise ValueError(f"Profile must contain complete neutron TOF peak-shape parameters; Type is {fields.get('Type')!r}, expected PNT. Choose a neutron TOF profile.")
+        numeric={}
+        for key,value in fields.items():
+            if key=='Type':continue
+            try:numeric[key]=float(value)
+            except ValueError:raise ValueError(f'Profile parameter {key!r} is not numeric: {value[:80]!r}. Correct or replace the instrument profile.') from None
+            if not math.isfinite(numeric[key]):
+                raise ValueError(f'Profile parameter {key!r} is nonfinite. Correct or replace the instrument profile.')
         bank=int(numeric['Bank'])
         if bank<1 or bank!=numeric['Bank'] or bank in blocks:
             raise ValueError('Duplicate or invalid instrument Bank labels; ambiguous profiles cannot be selected')
@@ -244,28 +252,33 @@ def validate_profile(setup, bank, path, profile_bank, *, acknowledged=False, all
     if not acknowledged:
         raise ValueError('Confirm the supplied profile and its physical-bank mapping; automatic NOMAD profiles are not yet validated')
     selected=next((b for b in setup.banks if b.bank==bank),None)
-    if not selected:raise ValueError('Selected physical bank is absent from this run')
+    if not selected:raise ValueError(f'Selected physical bank {bank} is absent from run {setup.run_number}; available physical banks: '+', '.join(str(b.bank) for b in setup.banks)+'. Select an available bank.')
     if selected.quality_errors and not (allow_invalid_counts and all(error=='Nonfinite data or nonpositive uncertainty/TOF in NOMAD bank' for error in selected.quality_errors)):
-        raise ValueError('Selected NOMAD bank has invalid numerical records; choose a usable bank or obtain a corrected reduction')
+        detail=' '.join(selected.quality_details)
+        raise ValueError(f'Selected NOMAD physical bank {bank} has invalid numerical records. {detail} Choose a usable bank or obtain a corrected reduction.')
     snapshot=(_profile_loader or read_profile_snapshot)(path)
     if snapshot.path!=str(Path(path).absolute()):
         raise ValueError('NOMAD profile snapshot belongs to a different path')
     blocks={label:(chunk,dict(coeff)) for label,chunk,coeff in snapshot.blocks}
-    if profile_bank not in blocks:raise ValueError('Selected profile Bank label is absent; ordinal block numbers are not bank labels')
+    if profile_bank not in blocks:raise ValueError(f'Selected profile Bank label {profile_bank} is absent from {Path(path).name}; available labels: '+', '.join(map(str,sorted(blocks)))+'. Choose the matching Bank label; ordinal block numbers are not bank labels.')
     text,coeff=blocks[profile_bank]
     # Export DIFC describes nominal geometry, not the calibrated TOF polynomial.
     # Published 2019B bank 2/3 calibrations differ by ~0.84%/2.44%; a 0.5%
     # cutoff incorrectly rejects them. This remains a wrong-bank sanity bound,
     # with explicit acknowledgement and review, never calibration acceptance.
+    if not math.isfinite(selected.difc) or selected.difc<=0:
+        raise ValueError(f'Run {setup.run_number}, physical bank {bank} has invalid export DIFC {selected.difc}; use a corrected reduction.')
     difference=abs(coeff['difC']/selected.difc-1)
     if coeff['difC']<=0 or difference>.05:
-        raise ValueError('Profile DIFC is incompatible with this bank export; do not substitute another bank or nominal geometry')
+        raise ValueError(f"Profile DIFC is incompatible for run {setup.run_number}, physical bank {bank} → profile Bank {profile_bank}: export {selected.difc:.7g}, profile {coeff['difC']:.7g}, difference {difference*100:.3g}% (limit 5%). Check the chosen mapping and use the matching calibration; do not substitute nominal geometry.")
     if abs(coeff['2-theta']-selected.angle)>5:
-        raise ValueError('Profile scattering angle conflicts with the selected physical bank')
+        raise ValueError(f"Profile scattering angle conflicts for run {setup.run_number}, physical bank {bank} → profile Bank {profile_bank}: export {selected.angle:.5g}°, profile {coeff['2-theta']:.5g}°, difference {abs(coeff['2-theta']-selected.angle):.5g}° (limit 5°). Check the selected bank mapping.")
     return text,{'resolver':VERSION,'verification':'user_supplied_not_automatically_validated',
         'source_bank':bank,'profile_bank':profile_bank,'profile_filename':Path(path).name,
         'profile_sha256':snapshot.sha256,'calibration':setup.calibration,
         'environment':setup.environment,'export_difc':selected.difc,'profile_difc':coeff['difC'],
+        'export_two_theta':selected.angle,'profile_two_theta':coeff['2-theta'],
+        'two_theta_difference_degrees':abs(coeff['2-theta']-selected.angle),
         'nominal_difc_relative_difference':difference,
         'nominal_geometry_notice':('Calibrated profile DIFC differs from nominal export geometry by more than 0.5%; verify the calibration and physical-bank mapping' if difference>.005 else '')}
 

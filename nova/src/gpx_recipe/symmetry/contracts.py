@@ -203,7 +203,14 @@ def validate_protocol(value):
     candidate_ids={c['id'] for c in p['candidates']}
     if any(set(s.get('candidate_ids',candidate_ids))-candidate_ids for s in p['seeds']):raise ValueError('A start references an undiscovered candidate')
     if any(not any(c['id'] in s.get('candidate_ids',candidate_ids) for s in p['seeds']) for c in p['candidates']):raise ValueError('Every declared candidate needs a finite start')
-    if sum(1 for _ in iter_trials(p))>p['policy']['maximum_trials']:raise ValueError('Finite trial budget exceeded')
+    trial_count = sum(1 for _ in iter_trials(p))
+    if trial_count > p['policy']['maximum_trials']:
+        raise ValueError(
+            f"Finite trial budget exceeded: {trial_count} candidate/start combinations per scan "
+            f"requested; the limit is {p['policy']['maximum_trials']}. "
+            "Select fewer models or starting directions; this reduces search coverage. "
+            "Changing the worker count does not change this limit."
+        )
     if p['source']['path']==p['catalog']['path']:raise ValueError('Source and catalog are distinct assets')
     if not isinstance(p['sites'],list):raise ValueError('Magnetic sites must be a list')
     sites=[]

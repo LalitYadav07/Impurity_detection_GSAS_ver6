@@ -298,6 +298,86 @@ def test_scan_navigation_and_baseline_preview_are_real_ui_states():
     assert app.server.state.unet_transition_selected == rows[-1]["run_id"]
 
 
+def test_explicit_reference_can_be_later_and_swap_does_not_change_series():
+    app = RadarPdNovaApp()
+    rows = scans()[:4]
+    app._refresh_unet_transition_tracking(rows)
+    history = [(r['run_id'], r['previous']) for r in app._unet_transition_report['records']]
+    app.select_unet_transition_scan(rows[0]['run_id'])
+    app.select_unet_transition_reference_scan(rows[-1]['run_id'])
+    assert app._unet_transition_display_row['previous'] == rows[-1]['run_id']
+    assert app._unet_transition_display_row['run_id'] == rows[0]['run_id']
+    assert 'reverse order is not separately validated' in app.server.state.unet_transition_pair_context
+    assert 'Map regions use the series comparison setting' in app.server.state.unet_transition_overlay_summary
+    app.swap_unet_transition_pair()
+    assert app._unet_transition_display_row['previous'] == rows[0]['run_id']
+    assert app._unet_transition_display_row['run_id'] == rows[-1]['run_id']
+    assert [(r['run_id'], r['previous']) for r in app._unet_transition_report['records']] == history
+    app.select_unet_transition_reference_scan(rows[-1]['run_id'])
+    assert app.server.state.unet_transition_attention_label == 'No comparison'
+    assert 'no model comparison' in app.server.state.unet_transition_pair_context
+
+
+def test_series_overlay_click_cannot_be_misidentified_as_an_explicit_pair_event():
+    app=RadarPdNovaApp();rows=scans()[:4]
+    app._refresh_unet_transition_tracking(rows)
+    app.show_all_unet_transition_overlays()
+    app.select_unet_transition_reference_scan(rows[0]['run_id'])
+    original=app.server.state.unet_transition_selected
+    identity=app._unet_transition_map_identity
+    app.select_unet_transition_map_click('U-Net overlays',None,None,
+                                        f"{rows[2]['run_id']}|0",identity)
+    assert app.server.state.unet_transition_selected == original
+    assert 'Clear the explicit reference' in app.server.state.unet_transition_notice
+
+
+def test_map_window_accepts_positive_whole_numbers_and_reports_invalid_input():
+    app = RadarPdNovaApp()
+    app._refresh_unet_transition_tracking(scans()[:4])
+    app.select_unet_transition_map_window('37')
+    assert app.server.state.unet_transition_map_window == 37
+    app.select_unet_transition_map_window('501')
+    assert app.server.state.unet_transition_map_window == 501
+    assert not app.server.state.unet_transition_map_window_error
+    assert len(app._unet_transition_map_ids) == 4  # Only four scans exist.
+    app.select_unet_transition_map_window('3.5')
+    assert app.server.state.unet_transition_map_window == 501
+    assert 'positive whole number' in app.server.state.unet_transition_map_window_error
+    app.select_unet_transition_map_window('0')
+    assert app.server.state.unet_transition_map_window == 501
+    huge = '9' * 100
+    app.select_unet_transition_map_window(huge)
+    assert app.server.state.unet_transition_map_window_input == huge
+    assert not app.server.state.unet_transition_map_window_error
+    assert len(app._unet_transition_map_ids) == 4
+
+
+def test_large_map_keeps_every_requested_row_and_explains_coarser_bins(monkeypatch):
+    import radar_pd_nova.unet_transition_ui as ui
+    monkeypatch.setattr(ui, '_MAP_CELL_BUDGET', 10_000)
+    app = RadarPdNovaApp()
+    pattern = sequence()[0]
+    rows = [{'run_id': f'large-{index}', 'previous': None, 'status': 'initial',
+             'attention': 'uncertain', 'reason': '', 'comparison': None, 'events': []}
+            for index in range(505)]
+    app._unet_transition_scans = {
+        row['run_id']: {'run_id': row['run_id'], 'run_number': index,
+                        'instrument': 'POWGEN', 'bank': 1, 'metadata': {}}
+        for index, row in enumerate(rows)
+    }
+    app._unet_transition_engine = SimpleNamespace(load=lambda _scan: SimpleNamespace(pattern=pattern))
+    state = app.server.state
+    state.unet_transition_series = 'large-series'
+    state.unet_transition_selected = rows[-1]['run_id']
+    state.unet_transition_map_window = 501
+    app._update_unet_transition_map(rows, 504)
+    assert app._unet_transition_map_ids == [row['run_id'] for row in rows[4:]]
+    heatmap = next(trace for trace in state.unet_transition_map['data'] if trace['name'] == 'Measured heat map')
+    assert heatmap['meta']['run_ids'] == app._unet_transition_map_ids
+    assert heatmap['z']['shape'] == '501, 19'
+    assert '19 coordinate bins' in state.unet_transition_overlay_summary
+
+
 def test_clicking_a_curve_inside_a_model_band_selects_that_region():
     app = RadarPdNovaApp()
     app._refresh_unet_transition_tracking(scans()[:4])

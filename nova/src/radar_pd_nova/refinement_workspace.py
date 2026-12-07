@@ -16,7 +16,7 @@ from gpx_recipe.execution import write_json
 from .refinement_planner import make_plan
 from gpx_recipe.providers import configure_provider, provider_info, make_client
 from gpx_recipe.usage import summarize_calls
-from .refinement_runtime import RuntimeUnavailable, portable_refinement_workspace, workspace_checkpoint_fingerprint
+from .refinement_runtime import GalaxyJobFailed, RuntimeUnavailable, portable_refinement_workspace, workspace_checkpoint_fingerprint
 from .checkpoint_uploads import CheckpointUploadPending
 from .refinement_sources import RefinementScope, digest, retained_fallback_group
 from .refinement_messages import galaxy_refinement_activity
@@ -388,7 +388,14 @@ class RefinementWorkspace:
                 report('preflight')
                 response=self.runtime.call('preview',source,directory/'preview',plan=plan,
                     dispatch_key=digest(['preview',source['source_sha256'],plan_hash(plan),source['inspection_revision']])[:24])
-                if response['status']!='preview_passed':raise ValueError(response.get('error') or 'Native parameter preflight failed')
+                if response['status']!='preview_passed':
+                    stage=next((row for row in reversed(response.get('stage_outcomes') or [])
+                                if row.get('status') in {'failed','rejected','needs_review'}),None)
+                    if stage:
+                        label=stage.get('title') or stage.get('id') or 'unknown'
+                        reason=stage.get('reason') or response.get('error') or 'No cause was returned'
+                        raise ValueError(f"Preflight failed at stage {label}: {reason.rstrip('.')}. Review the stage settings; no refinement was submitted.")
+                    raise ValueError(response.get('error') or 'Native parameter preflight failed')
                 preview=response['preview']
             with self.lock:
                 draft=self.state['drafts'].get(experiment)
@@ -427,7 +434,10 @@ class RefinementWorkspace:
                 raise ValueError('This recipe is approved for one exact GPX only. Select only its scan and turn off future enrollment, or rebuild with series reference applicability.')
             if existing and any(not row['sha256'] for row in snapshot['baseline']):raise ValueError('Some selected GPXs have not downloaded yet; refresh the results before approving')
             if not existing and not future:raise ValueError('Select existing scans, future matching arrivals, or both')
-            if not scope.matches(draft['source']):raise ValueError('The representative source GPX is outside the selected scope')
+            if existing and not snapshot['baseline'] and not future:
+                raise ValueError('None of the selected scans is currently available. Refresh results and select at least one GPX.')
+            if draft['source']['experiment']!=experiment:
+                raise ValueError('The representative source GPX belongs to a different experiment')
             current=self.state['sources'].get(draft['source_id'])
             if not current or current.get('source_sha256')!=draft['context']['source']['sha256']:
                 raise ValueError('The representative GPX changed after planning; regenerate and review the recipe')
@@ -512,6 +522,8 @@ class RefinementWorkspace:
     def retry(self,job_id):
         with self.lock:
             job=self.state['jobs'][job_id]
+            if job.get('terminal_galaxy_failure'):
+                raise ValueError('Galaxy reported that this job failed. Inspect its existing History record and outputs before preparing a new refinement.')
             if self.state['recipes'][job['recipe_id']].get('invalidated_by_model'):
                 raise ValueError('This recipe was invalidated by a phase correction. Use the corrected model.')
             if job['status'] not in {'interrupted','failed'}:raise ValueError('Only interrupted or failed transport jobs can be retried; changed models need a new recipe')
@@ -601,9 +613,10 @@ class RefinementWorkspace:
                 self.save()
         except Exception as exc:
             with self.lock:
-                status=('paused' if cancel_event.is_set() and not job.get('remote_action')
+                terminal_failure=isinstance(exc,GalaxyJobFailed)
+                status=('failed' if terminal_failure else 'paused' if cancel_event.is_set() and not job.get('remote_action')
                         else 'interrupted' if isinstance(exc,RuntimeUnavailable) or job.get('remote_action') else 'failed')
-                job.update(status=status,message=str(exc),finished_utc=utc());self.save()
+                job.update(status=status,message=str(exc),terminal_galaxy_failure=terminal_failure,finished_utc=utc());self.save()
         finally:
             with self.lock:
                 self._inflight.discard(job['id']);self._submission_cancels.pop(job['id'],None)

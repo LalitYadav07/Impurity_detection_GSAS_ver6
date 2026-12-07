@@ -61,6 +61,52 @@ class _FakeProject:
             print(action)
 
 
+def test_background_configuration_failure_stops_refinement():
+    refiner = GSASMainPhaseRefiner.__new__(GSASMainPhaseRefiner)
+    refiner.project = MagicMock()
+    refiner.histogram = MagicMock(name='histogram')
+    refiner.histogram.name = 'PWDR bank 2'
+    refiner.histogram.set_refinements.side_effect = ValueError('invalid coefficient count')
+    refiner.instrument_type = 'CW'
+    refiner._enable_scale_refinement = MagicMock()
+    refiner._disable_cell_refinement = MagicMock()
+    result = refiner.refine_stage_background(background_config={'mode': 'function', 'terms': 4})
+    assert not result.success
+    assert 'PWDR bank 2' in result.error_message
+    assert 'invalid coefficient count' in result.error_message
+    refiner.project.refine.assert_not_called()
+
+
+def test_background_enable_failure_stops_refinement():
+    refiner = GSASMainPhaseRefiner.__new__(GSASMainPhaseRefiner)
+    refiner.project = MagicMock()
+    refiner.histogram = MagicMock(name='histogram')
+    refiner.histogram.name = 'PWDR bank 2'
+    refiner.histogram.set_refinements.side_effect = ValueError('cannot set refine flag')
+    refiner._configure_background = MagicMock()
+    refiner._enable_scale_refinement = MagicMock()
+    refiner._disable_cell_refinement = MagicMock()
+    result = refiner.refine_stage_background()
+    assert not result.success
+    assert 'enable background refinement' in result.error_message
+    refiner.project.refine.assert_not_called()
+
+
+def test_silent_background_flag_failure_stops_refinement():
+    refiner = GSASMainPhaseRefiner.__new__(GSASMainPhaseRefiner)
+    refiner.project = MagicMock()
+    refiner.histogram = MagicMock()
+    refiner.histogram.name = 'PWDR bank 2'
+    refiner.histogram.getHistEntryValue.return_value = [['chebyschev-1', False, 1, 0.0], {}]
+    refiner._configure_background = MagicMock()
+    refiner._enable_scale_refinement = MagicMock()
+    refiner._disable_cell_refinement = MagicMock()
+    result = refiner.refine_stage_background()
+    assert not result.success
+    assert 'did not enable' in result.error_message
+    refiner.project.refine.assert_not_called()
+
+
 class JointCheckpointTests(unittest.TestCase):
     def test_rejected_checkpoint_retains_both_project_and_listing_for_audit(self):
         with tempfile.TemporaryDirectory() as folder:

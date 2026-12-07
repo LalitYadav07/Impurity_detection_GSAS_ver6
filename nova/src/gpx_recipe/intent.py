@@ -76,10 +76,11 @@ def parse_free_item(item,context):
         if name:clean=clean.replace(repr(name),' ')
     clean=re.sub(r'\b[ph]\d+\b',' ',clean)
     # Type words are read only after quoted scientific identities are removed.
-    profile_match=re.search(r'\b(?:TOF\s+)?(?:instrument\s+|peak[- ]?)?profile\s+([XYZ])\b',clean,re.I)
+    profile_match=re.search(r'\b(?:TOF\s+)?(?:instrument\s+|peak[- ]?)?profile\s+(sig-(?:0|1|2|q)|[XYZ])\b',clean,re.I)
     if profile_match:
-        target={'kind':'instrument_profile','histogram':histogram,'parameter':profile_match[1].upper()}
-        words=r'\b(?:TOF|instrument|peak|profile|width|[XYZ])\b'
+        term=profile_match[1]
+        target={'kind':'instrument_profile','histogram':histogram,'parameter':term.lower() if term.lower().startswith('sig-') else term.upper()}
+        words=r'\b(?:TOF|instrument|peak|profile|width|sig-(?:0|1|2|q)|[XYZ])\b'
     elif re.search(r'\b(?:HAP\s+)?phase\s+(?:scale|fraction)\b',clean,re.I):
         target={'kind':'phase_scale','phase':phase,'histogram':histogram};words=r'\b(?:HAP|phase|scale|fraction)\b'
     elif re.search(r'\b(?:sample\s+)?(?:isotropic\s+)?(?:crystallite\s+)?size\b',clean,re.I):

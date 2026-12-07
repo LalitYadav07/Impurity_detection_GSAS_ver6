@@ -496,7 +496,7 @@ def test_gsasii_interactive_session_tracks_ready_and_normal_close(
     assert closed.status is RunStatus.OK
     assert "launch_url" not in closed.outputs
     assert closed.outputs["edited_project"] == "saved-gpx"
-    assert closed.message == "GSAS-II session closed; the saved project is available in Galaxy History"
+    assert 'Check Galaxy History' in closed.message and 'unsaved changes' in closed.message
 
 
 @pytest.mark.parametrize("entries", [[], [{"id": "starting", "active": False, "target": None}]])
@@ -548,6 +548,28 @@ def test_running_desktop_with_unreadable_entrypoint_keeps_its_job(tmp_path: Path
     assert "could not be checked" in pending.message
     assert "Retrying the same session" in pending.message
     assert "launch_url" not in pending.outputs
+
+
+def test_previously_ready_session_loses_and_recovers_connection_without_new_job(tmp_path: Path, monkeypatch: Any) -> None:
+    entries = [{'id':'entry','active':True,'target':'/desktop'}]
+    class Response:
+        def raise_for_status(self): pass
+        def json(self): return entries
+    monkeypatch.setattr('radar_pd_nova.galaxy_service.requests.get', lambda *args, **kwargs: Response())
+    service = GalaxyService('https://example.invalid', 'key', 'history', output_root=tmp_path)
+    service._job_details = lambda job_id: {'state':'running'}
+    action = UtilityActionRecord(uid='utility', tool_id=GSASII_INTERACTIVE_TOOL_ID,
+                                 name='GSAS-II', galaxy_job_id='same-job')
+    service.refresh_utility(action)
+    assert action.outputs['launch_url']=='/desktop'
+    entries.clear()
+    service.refresh_utility(action)
+    assert 'launch_url' not in action.outputs and action.status is RunStatus.RUNNING
+    assert 'previously active connection is unavailable' in action.message
+    assert action.galaxy_job_id=='same-job'
+    entries.append({'id':'entry','active':True,'target':'/desktop-again'})
+    service.refresh_utility(action)
+    assert action.outputs['launch_url']=='/desktop-again' and action.galaxy_job_id=='same-job'
 
 
 def test_collection_creation_and_element_mapping_use_public_galaxy_ids(

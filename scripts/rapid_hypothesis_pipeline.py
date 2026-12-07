@@ -2512,8 +2512,8 @@ def _configure_project_background(proj: Any, hist: Any, cfg: dict, dataset: dict
         mode = str(dataset.get("mode") or cfg.get("instrument_mode") or "auto").lower()
         refiner.instrument_type = "TOF" if mode == "tof" else "CW"
         refiner._configure_background(cfg.get("background") or {})
-    except Exception:
-        pass
+    except Exception as exc:
+        raise RuntimeError(f"Could not prepare the requested background model: {exc}") from exc
 
 
 def _hold_histogram_scale_and_profile(proj: Any, hist: Any) -> None:

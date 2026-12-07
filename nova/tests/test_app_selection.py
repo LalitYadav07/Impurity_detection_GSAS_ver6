@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -1876,6 +1877,7 @@ def test_selected_checkpoint_starts_native_gsasii_session() -> None:
                 "id": "checkpoint-0",
                 "path": "",
                 "galaxy_element_name": "Accepted_model_after_pass_2.gpx",
+                "published_sha256": hashlib.sha256(b'published GPX').hexdigest(),
             }
         ],
         gsasii_launch_url="",
@@ -1888,7 +1890,8 @@ def test_selected_checkpoint_starts_native_gsasii_session() -> None:
     app.service = SimpleNamespace(
         collection_elements=lambda collection_id: [
             {"id": "accepted-gpx", "name": "Accepted_model_after_pass_2.gpx"}
-        ]
+        ],
+        _download_dataset=lambda _id, path, **_kwargs: path.write_bytes(b'published GPX'),
     )
     submitted: list[dict[str, object]] = []
 
@@ -1914,7 +1917,7 @@ def test_selected_checkpoint_starts_native_gsasii_session() -> None:
     }
 
 
-def test_selected_checkpoint_uses_collection_when_galaxy_omits_element_view() -> None:
+def test_selected_checkpoint_does_not_substitute_when_galaxy_omits_element_view() -> None:
     record = RunRecord(
         uid="run-with-gpx-shell",
         name="IPTS-37876_PG3_63802",
@@ -1933,6 +1936,7 @@ def test_selected_checkpoint_uses_collection_when_galaxy_omits_element_view() ->
                 "name": "Seq final main polished (GPX)",
                 "path": "",
                 "galaxy_element_name": "02_Main_phase_anchor",
+                "published_sha256": hashlib.sha256(b'published GPX').hexdigest(),
             }
         ],
         gsasii_launch_url="",
@@ -1959,13 +1963,9 @@ def test_selected_checkpoint_uses_collection_when_galaxy_omits_element_view() ->
 
     app.open_selected_checkpoint_in_gsasii()
 
-    assert state.gsasii_session_status == "starting"
-    assert state.error_message == ""
-    assert "preferred accepted checkpoint" in state.notice
-    assert submitted[0]["inputs"] == {
-        "project_source|source_kind": "collection",
-        "project_source|gpx_projects": {"collection_id": "gpx-collection"},
-    }
+    assert state.gsasii_session_status == "error"
+    assert "could not be matched" in state.error_message
+    assert submitted == []
 
 
 def test_selected_checkpoint_recovers_collection_id_from_job_outputs() -> None:
@@ -1988,6 +1988,7 @@ def test_selected_checkpoint_recovers_collection_id_from_job_outputs() -> None:
                 "name": "Seq final main polished (GPX)",
                 "path": "",
                 "galaxy_element_name": "02_Main_phase_anchor",
+                "published_sha256": hashlib.sha256(b'published GPX').hexdigest(),
             }
         ],
         gsasii_launch_url="",
@@ -2004,6 +2005,7 @@ def test_selected_checkpoint_recovers_collection_id_from_job_outputs() -> None:
         collection_elements=lambda collection_id: [
             {"id": "main-anchor-gpx", "name": "02_Main_phase_anchor"}
         ],
+        _download_dataset=lambda _id, path, **_kwargs: path.write_bytes(b'published GPX'),
     )
     submitted: list[dict[str, object]] = []
 
@@ -2127,7 +2129,7 @@ def test_monitor_checkpoint_reports_missing_archive_gpx() -> None:
     assert "neither a published Galaxy GPX nor an available GPX checkpoint" in state.error_message
 
 
-def test_checkpoint_alias_maps_technical_name_to_published_anchor() -> None:
+def test_checkpoint_alias_does_not_guess_published_anchor() -> None:
     record = RunRecord(
         uid="run-with-renamed-gpx",
         name="completed run",
@@ -2177,10 +2179,48 @@ def test_checkpoint_alias_maps_technical_name_to_published_anchor() -> None:
 
     app.open_selected_checkpoint_in_gsasii()
 
-    assert submitted[0]["inputs"] == {
-        "project_source|source_kind": "single",
-        "project_source|gpx_project": {"dataset_id": "main-anchor-gpx"},
-    }
+    assert not submitted
+    assert state.gsasii_session_status == "error"
+
+
+@pytest.mark.parametrize('kind', ['hash_mismatch', 'missing_hash', 'ambiguous', 'lookup_failure'])
+def test_checkpoint_handoff_stops_when_publication_identity_cannot_be_verified(kind) -> None:
+    record = RunRecord(uid='r',name='run',mode=AnalysisMode.FULL,history_id='h',
+                       status=RunStatus.OK,output_dataset_ids={'gpx_projects':'collection'})
+    row = {'id':'checkpoint-0','galaxy_element_name':'selected',
+           'published_sha256':hashlib.sha256(b'expected').hexdigest()}
+    if kind=='missing_hash':row['published_sha256']=''
+    def elements(_):
+        if kind=='lookup_failure':raise OSError('connection unavailable')
+        result=[{'id':'one','name':'selected.gpx'}]
+        if kind=='ambiguous':result.append({'id':'two','name':'selected'})
+        return result
+    app=RadarPdNovaApp.__new__(RadarPdNovaApp)
+    app.server=SimpleNamespace(state=_State(checkpoint_rows=[row]))
+    app._result_actions_ready=lambda *_:True
+    app.service=SimpleNamespace(collection_elements=elements,
+        _download_dataset=lambda _id,path,**_kwargs:path.write_bytes(b'wrong'))
+    with pytest.raises((ValueError,RuntimeError)):
+        asyncio.run(app._selected_checkpoint_element(record,'checkpoint-0'))
+
+
+def test_checkpoint_selection_changed_during_verification_does_not_launch_old_gpx():
+    record=RunRecord(uid='r',name='run',mode=AnalysisMode.FULL,history_id='h',
+                     status=RunStatus.OK,output_dataset_ids={'gpx_projects':'collection'})
+    state=_State(selected_run_uid='r',selected_checkpoint='first',checkpoint_rows=[],
+                 gsasii_session_status='',gsasii_launch_url='',error_message='',notice='')
+    app=RadarPdNovaApp.__new__(RadarPdNovaApp);app.server=SimpleNamespace(state=state);app.records={'r':record}
+    app._result_actions_ready=lambda *_:True
+    async def verify(*_args):
+        state.selected_checkpoint='second'
+        return {'id':'first-gpx','name':'first.gpx'}
+    submitted=[]
+    async def submit(**kwargs):submitted.append(kwargs)
+    app._selected_checkpoint_element=verify;app._submit_utility_action=submit
+    app._schedule_utility=lambda coroutine,_name:asyncio.run(coroutine)
+    app.open_selected_checkpoint_in_gsasii()
+    assert not submitted and state.gsasii_session_status==''
+    assert 'selection changed' in state.notice
 
 
 def test_facility_instrument_dropdown_payload_is_normalized() -> None:

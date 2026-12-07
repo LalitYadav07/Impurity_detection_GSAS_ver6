@@ -157,6 +157,14 @@ def test_partial_child_cell_blocks_simulation_until_completed_or_cleared(tmp_pat
     assert json.loads(s.plan_structural_cell)==[5.5,5.5,5.5,90,90,90]
 
 
+def test_child_cell_error_identifies_invalid_parameter_and_unit(tmp_path):
+    app,s=planner(tmp_path);app.load_planning_example()
+    for i,value in enumerate(['5.5','5.5','bad','90','90','90']):
+        app.update_planning_cell(i,value)
+    assert 'parameter c (Å)' in s.plan_error and 'finite number' in s.plan_error
+    assert 'cell' in app._planning_input_errors
+
+
 def test_parent_preparation_does_not_publish_a_changed_request(tmp_path,monkeypatch):
     app,s=planner(tmp_path);app.load_planning_example()
     event=threading.Event();generation=app._planning_generation

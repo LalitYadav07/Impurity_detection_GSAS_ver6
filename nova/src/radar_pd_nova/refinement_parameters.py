@@ -188,6 +188,8 @@ def execution_parameters(view, result, execution, selected, *, source_sha, plan_
         elif group == 'instrument_profile' and family in {'X', 'Y', 'Z'}:
             label = 'TOF Lorentzian width · '+family
             unit = {'X': 'µs/Å', 'Y': 'µs/Å²', 'Z': 'µs'}[family]
+        elif group == 'instrument_profile' and family in {'sig-0', 'sig-1', 'sig-2', 'sig-q'}:
+            label, unit = 'TOF Gaussian variance · '+family, 'native GSAS-II units'
         else:
             label, unit = str(record.get('meaning') or group.replace('_', ' ')), 'native'
         place = ' · '.join(p for p in [(phase or {}).get('name'), (hist or {}).get('name') or fallback] if p)

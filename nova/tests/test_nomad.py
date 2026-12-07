@@ -103,6 +103,16 @@ def test_invalid_unused_bank_does_not_rewrite_or_block_selected_bank(source,supp
         nomad.validate_profile(selected,1,supplied,1,acknowledged=True)
 
 
+def test_invalid_record_reports_affected_bank_count_and_values(source,supplied):
+    source.write_text(source.read_text().replace('1100 5.25 0.2','1100 5.25 0'))
+    setup=nomad.inspect_reduced_setup(source,inventory_only=True)
+    with pytest.raises(ValueError) as caught:
+        nomad.validate_profile(setup,5,supplied,1,acknowledged=True)
+    message=str(caught.value)
+    assert 'physical bank 5' in message and '1 invalid numeric record' in message
+    assert 'record 2' in message and 'uncertainty=0' in message
+
+
 def test_explicit_battery_staging_records_invalid_count_bins_and_preserves_source(source,supplied,tmp_path):
     source.write_text(source.read_text().replace('1100 5.25 0.2','1100 nan 0'))
     original=source.read_bytes();setup=nomad.inspect_reduced_setup(source,inventory_only=True)
@@ -195,6 +205,27 @@ def test_ambiguous_and_incomplete_profiles_block(supplied):
     with pytest.raises(ValueError,match='Duplicate'):nomad.profile_blocks(supplied)
     supplied.write_text(profile().replace('sig-0:1\n',''))
     with pytest.raises(ValueError,match='complete'):nomad.profile_blocks(supplied)
+
+
+def test_profile_errors_identify_field_and_physical_to_profile_mapping(source, supplied):
+    setup = nomad.inspect_reduced_setup(source)
+    supplied.write_text(profile(7, 11000, 152.57))
+    with pytest.raises(ValueError) as caught:
+        nomad.validate_profile(setup, 5, supplied, 7, acknowledged=True)
+    message = str(caught.value)
+    assert 'physical bank 5 → profile Bank 7' in message
+    assert '9910.54' in message and '11000' in message and 'limit 5%' in message
+    with pytest.raises(ValueError, match='available labels: 7'):
+        nomad.validate_profile(setup, 5, supplied, 1, acknowledged=True)
+    supplied.write_text(profile().replace('sig-0:1\n', ''))
+    with pytest.raises(ValueError, match='missing: sig-0'):
+        nomad.profile_blocks(supplied)
+    supplied.write_text(profile().replace('sig-0:1', 'sig-0:bad'))
+    with pytest.raises(ValueError, match="parameter 'sig-0' is not numeric"):
+        nomad.profile_blocks(supplied)
+    supplied.write_text(profile(7, 9910.54, 160))
+    with pytest.raises(ValueError, match='difference.*limit 5°'):
+        nomad.validate_profile(setup, 5, supplied, 7, acknowledged=True)
 
 
 @pytest.mark.parametrize('which',['data','sidecar','profile'])
@@ -290,7 +321,8 @@ def test_missing_nomad_folder_reports_choices_without_reading_raw_identities(tmp
     options=[{'title':'IDL reductions · autoNOM_test','value':'shared/autoNOM_test/GSAS'}]
     monkeypatch.setattr(nomad,'source_options',lambda _:options)
     result=discover_nomad_samples('IPTS-1',SimpleNamespace(inventory=lambda *a,**k:pytest.fail('Missing folder initiated raw reads')))
-    assert result['source_unavailable'] and result['source_options']==options
+    assert result['source_unavailable'] and result['source_options'][0]['value']==options[0]['value']
+    assert 'folder unavailable' in result['source_options'][0]['title']
     assert result['scan_count']==0
 
 

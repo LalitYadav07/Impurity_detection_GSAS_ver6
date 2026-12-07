@@ -2,6 +2,7 @@
 import asyncio
 from copy import deepcopy
 import json
+import math
 from gpx_recipe.battery.refinement_policy import validate_policy, policy_description
 from gpx_recipe.battery.lithium import SCHEMA as LI_SCHEMA, validate_profile, profile_description
 
@@ -211,9 +212,15 @@ class BatteryCampaignMixin:
         try:
             entries = deepcopy(self._battery_portfolio_entries)
             if not entries: raise ValueError('Declare the family/start models first')
-            band = float(s.battery_portfolio_band)
-            maximum = float(s.battery_portfolio_maximum) if str(s.battery_portfolio_maximum).strip() else None
-            shift_maximum = float(s.battery_portfolio_shift_maximum)
+            def number(value,label,optional=False):
+                if optional and not str(value or '').strip():return None
+                try:result=float(value)
+                except (TypeError,ValueError):raise ValueError(label+' must be a finite nonnegative number.') from None
+                if not math.isfinite(result) or result<0:raise ValueError(label+' must be a finite nonnegative number.')
+                return result
+            band = number(s.battery_portfolio_band,'Close-fit screening band')
+            maximum = number(s.battery_portfolio_maximum,'Per-bank residual ceiling',optional=True)
+            shift_maximum = number(s.battery_portfolio_shift_maximum,'Final-cycle shift/sigma ceiling')
             policy = self._battery_refinement_policy()
             li_profile = self._battery_li_profile()
             workspace = self._refinement_store()

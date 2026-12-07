@@ -127,3 +127,28 @@ def test_actual_builder_failure_path_publishes_only_current_draft(failure_case,t
     else:
         assert draft.library_builder_status=='error' and draft.library_builder_message==TRACE
         assert draft.library_builder_error['job_url'].endswith('/jobs/123abc/view')
+
+
+@pytest.mark.parametrize('change_during_build',[False,True])
+def test_all_invalid_cifs_show_each_source_reason_only_for_owning_draft(failure_case,tmp_path,monkeypatch,change_during_build):
+    from radar_pd_nova.uploads import build_cif_source_archive
+    app,draft,_,_,first=failure_case
+    second=tmp_path/'second.cif';second.write_text('not a CIF\n')
+    draft.library_builder_local_paths=[str(first),str(second)];draft.flush()
+    def prepare(paths,name):
+        if change_during_build:draft.library_builder_name='New draft'
+        return build_cif_source_archive(paths,name)
+    monkeypatch.setattr('radar_pd_nova.app.build_cif_source_archive',prepare)
+    async def submit(**_):pytest.fail('Invalid sources must not submit a Galaxy job')
+    app._submit_utility_action=submit;pending=[]
+    app._schedule_utility=lambda task,_:pending.append(task)
+    app.build_candidate_library();asyncio.run(pending.pop());draft.flush()
+    if change_during_build:
+        assert draft.library_builder_error=={} and not draft.library_builder_failure_rows
+        assert 'Inputs changed' in draft.library_builder_message
+    else:
+        assert draft.library_builder_status=='error'
+        assert 'source-by-source reasons' in draft.library_builder_error['summary']
+        assert {row['name'] for row in draft.library_builder_failure_rows}=={'parent.cif','second.cif'}
+        assert all(row['reason'] for row in draft.library_builder_failure_rows)
+        assert not draft.library_builder_partial_review

@@ -187,7 +187,8 @@ def discover_powgen_samples(ipts: str, sample_index: PowgenSampleIndex,
             names = sorted([e.name for e in entries if re.fullmatch(r"(?:19|20)\d{2}(?:[-_]?[AB12])?", e.name, re.I)
                             and e.is_dir(follow_symlinks=False)], reverse=True)
         options += [{"title": f"Archived cycle {n}", "value": f"shared/autoreduce/{n}"} for n in names]
-    inventory["source_options"] = options
+    from .source_folder_preview import describe_folders
+    inventory["source_options"] = describe_folders(options, lambda folder: Path('/SNS/PG3') / definition.ipts / folder)
     return inventory
 
 
@@ -321,7 +322,7 @@ def preflight_powgen_experiment(
         "metadata_available": bool(metadata.get("available")), "detected_wavelength": wave,
         "selected_wavelength": wave or "Mixed; resolved separately for each run",
         "wavelength_source": "Read independently from each reduced file",
-        "available_banks": sorted(available_banks), "blocked_count": len(errors), "blocked_examples": errors[:20],
+        "available_banks": sorted(available_banks), "blocked_count": len(errors), "blocked_examples": errors[:20], "preflight_errors": errors,
         "profile_filename": override or (names[0] if len(names) == 1 else f"{len(names)} calibrated profiles"),
         "profile_rule": "user-supplied" if override else RESOLVER_VERSION,
         "profile_source": "User-supplied GSAS-II profile" if override else "Verified reduction cycle, mode, frequency, wavelength and bank",

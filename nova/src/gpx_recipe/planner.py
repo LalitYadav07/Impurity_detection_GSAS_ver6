@@ -39,6 +39,25 @@ def explicit_stage_count(request):
     return len(markers) if markers and markers==list(range(1,len(markers)+1)) else None
 
 
+def check_gaussian_profile_intent(request, plan, cards):
+    """Never silently substitute Lorentzian X/Y/Z for requested sigma terms."""
+    if not isinstance(plan,dict) or not re.search(r'(?<![A-Za-z0-9_])(?:(?:σ|sigma)\s*[-_]?\s*[012₀₁₂]|sig-(?:0|1|2|q))\b',request,re.I):
+        return
+    explicit={target.get('parameter') for card in cards for target in (card.get('literal_free') or [])
+              if target.get('kind')=='instrument_profile'}
+    for term in ('X','Y','Z'):
+        for match in re.finditer(r'\b(?:refine|release|free)\s+(?:the\s+)?(?:TOF\s+)?(?:instrument\s+)?(?:profile|width)\s+'+term+r'\b',request,re.I):
+            if not re.search(r"(?:not|don't|never|avoid|hold)\s*$",request[max(0,match.start()-30):match.start()],re.I):
+                explicit.add(term)
+    for stage in plan.get('stages',[]) if isinstance(plan.get('stages',[]),list) else []:
+        if not isinstance(stage,dict):continue
+        for target in stage.get('free',[]) if isinstance(stage.get('free',[]),list) else []:
+            if not isinstance(target,dict):continue
+            parameter=target.get('parameter')
+            if target.get('kind')=='instrument_profile' and isinstance(parameter,str) and parameter in {'X','Y','Z'}-explicit:
+                raise ValueError('The request names Gaussian sigma terms, but the proposed plan substitutes Lorentzian '+target['parameter']+'. Specify any intended X/Y/Z profile term explicitly; otherwise use the exact requested Gaussian keys.')
+
+
 def compact_context(context):
     """Lossless row tables avoid repeating parameter field names thousands of times."""
     def table(rows):
@@ -109,11 +128,12 @@ def build_payload(request, context, previous=None):
                    'scope': 'Existing isotropic HAP coefficient only; mixing and instrument held fixed'}
             for kind, family, unit in [('sample_size', 'Size', 'micrometre'), ('sample_microstrain', 'Mustrain', 'microstrain')]}
             for key, hap in phase.get('histogram_phase_models', {}).items() if hap.get('Use', True)}
-    from .tof_profile import capabilities as tof_capabilities
+    from .tof_profile import capabilities as tof_capabilities, capability_records as tof_capability_records
     histogram_capabilities=[{'histogram':h['key'],'name':h['name'],
         'linked_phases':[p['key'] for p in context['phases'] if h['name'] in p['histograms']],
         'linked_phase_count':sum(h['name'] in p['histograms'] for p in context['phases']),
-        'tof_instrument_profile':tof_capabilities(h), 'profile_policy':'Only explicitly requested available X/Y/Z. Hold TOF position calibration and sample size/microstrain fixed. Use a separate, converged profile stage; signed coefficients are permitted but the width function and identifiability are checked.',
+        'tof_instrument_profile':tof_capabilities(h), 'tof_profile_capabilities':tof_capability_records(h),
+        'profile_policy':'Release only explicitly requested available exact keys. PNT Gaussian variance uses sig-0, sig-1, sig-2, sig-q; Lorentzian width uses X/Y/Z. The native list has no sig-3: ask which exact key or formula σ3 means, never guess. Hold position calibration and sample size/microstrain fixed. A converged stage must pass Gaussian and Lorentzian domain and covariance checks.',
         'already_normalized':h['key'] in context.get('normalized_histograms',[])} for h in context['histograms']]
     for h in histogram_capabilities:
         raw={}
@@ -190,6 +210,8 @@ def make_plan(request, context, *, previous=None, client=None, max_calls=2):
     questions=list(payload['convergence_request']['questions'])+payload['native_solver_limits']['questions']+payload['native_objective_request']['questions']+["Stage "+str(c['stage'])+" releases only "+str(c['released_count'])+" of "+str(len(c['members']))+
                    " atoms in a preserved Uiso equality group ("+', '.join(t['phase']+':'+t['atom'] for t in c['members'])+
                    "). Authorize release of the full group, or revise the requested free/fixed choices. The original equality will be preserved." for c in conflicts]
+    if re.search(r'(?<![A-Za-z0-9_])(?:σ|sigma|sig)\s*[-_]?\s*[3₃](?![A-Za-z0-9_])', request, re.I):
+        questions.append('The pinned GSAS-II TOF profile has no sig-3 key. Which exact Gaussian key did you intend for σ3? Answer with sig-0, sig-1, sig-2 or sig-q, or edit the request to specify another formula. sig-q is not assumed.')
     for card in payload['stage_instruction_cards']:
         free=card.get('literal_free')
         if free is None:continue
@@ -234,6 +256,7 @@ def make_plan(request, context, *, previous=None, client=None, max_calls=2):
             if metadata.get("finish_reason") not in (None, "stop"):
                 raise ValueError("Provider did not finish a complete text plan: " + str(metadata.get("finish_reason")))
             plan = normalize_optional_nulls(json.loads(raw))
+            check_gaussian_profile_intent(request,plan,payload['stage_instruction_cards'])
             binding_corrections=check_literal_free(plan,payload['stage_instruction_cards'])
             if binding_corrections:
                 intent_rejections.append({'attempt':len(calls),'differences':binding_corrections})

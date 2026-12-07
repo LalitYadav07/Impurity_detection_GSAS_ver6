@@ -14,6 +14,7 @@ from plotly.subplots import make_subplots
 from trame.widgets import html, plotly, vuetify3 as vuetify
 
 from .scan_interpretation_ui import scan_label
+from .plot_colors import REFERENCE, SELECTED
 from .scan_interpretation import Pattern, load_pattern
 from .scan_conditions import qualified_metadata
 from .sample_labels import recorded_sample_title
@@ -71,6 +72,9 @@ _FEATURE_COLORS = {
 
 _DEFAULT_OVERLAYS = ["peak_emergence", "relative_intensity_change",
                      "peak_broadening", "peak_shift"]
+# Keep the raster sent to the browser bounded while retaining every requested
+# scan. Large maps use fewer coordinate bins; native data are not changed.
+_MAP_CELL_BUDGET = 600_000
 _OVERLAY_LABELS = {
     "relative_intensity_change": "Intensity",
     "peak_broadening": "Broadening",
@@ -147,16 +151,25 @@ def _map_display_values(raw, mode, limits=None):
     return raw, low, high, ticks.tolist(), [f"{value:.3g}" for value in ticks]
 
 
-def _map_grid(patterns):
-    reference = max(patterns, key=lambda pattern: float(pattern.x[-1] - pattern.x[0]))
-    centers, edges = display_grid(reference, min(1200, len(reference.x)))
-    low = min(float(pattern.x[0]) for pattern in patterns)
-    high = max(float(pattern.x[-1]) for pattern in patterns)
+def _map_grid(patterns, max_columns=1200, *, include_native_size=False):
+    # Accept a stream so a large map does not retain every raw scan in memory.
+    reference = None
+    low, high = np.inf, -np.inf
+    for pattern in patterns:
+        if reference is None or pattern.x[-1] - pattern.x[0] > reference.x[-1] - reference.x[0]:
+            reference = pattern
+        low = min(low, float(pattern.x[0]))
+        high = max(high, float(pattern.x[-1]))
+    if reference is None:
+        raise ValueError('No measured scans available for the map')
+    centers, edges = display_grid(reference, min(max_columns, len(reference.x)))
     if low < edges[0] or high >= edges[-1]:
         # Compatible scans can still have different cropped coordinate ranges.
         # Keep every scan visible rather than clipping the shorter scan's tail.
         edges = np.linspace(low, np.nextafter(high, np.inf), len(edges))
         centers = (edges[:-1] + edges[1:]) / 2
+    if include_native_size:
+        return centers, edges, len(reference.x)
     return centers, edges
 
 
@@ -230,12 +243,17 @@ def _evolution_figure(view_rows, patterns, scans, selected_id, current, earlier,
                       palette="Turbo", zoom=None, revision=0, series="",
                       color_limits=None, order_label="Acquisition order",
                       order_by="acquired", identity=None, reference_id=None,
-                      height=690):
+                      height=690, show_selected_regions=True):
     """One shared-x view: native pair curves over a globally scaled heat map."""
-    if not patterns:
+    if not view_rows:
         return plotly.Figure.to_data(empty_figure("Waiting for measured scans")), 0, 0
-    centers, edges = _map_grid(patterns)
-    raw = np.vstack([binned_intensity(pattern, edges) for pattern in patterns])
+    # A callable supplies a fresh stream for each pass; small callers may still
+    # pass a list. The first pass chooses a common grid, the second bins data.
+    pattern_stream = patterns if callable(patterns) else lambda: iter(patterns)
+    max_columns = max(1, min(1200, _MAP_CELL_BUDGET // len(view_rows)))
+    centers, edges, native_size = _map_grid(pattern_stream(), max_columns=max_columns,
+                                            include_native_size=True)
+    raw = np.vstack([binned_intensity(pattern, edges) for pattern in pattern_stream()])
     color, low, high, tickvals, ticktext = _map_display_values(
         raw, scale, color_limits)
     reference_high = color_limits[1] if color_limits is not None else np.inf
@@ -249,8 +267,8 @@ def _evolution_figure(view_rows, patterns, scans, selected_id, current, earlier,
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True,
                         row_heights=row_heights, vertical_spacing=.045)
     identity = identity or {}
-    for pattern, label, tone in ((earlier, "Reference scan", "#87958d"),
-                                 (current, "Selected scan", "#183f78")):
+    for pattern, label, tone in ((earlier, "Reference scan", REFERENCE),
+                                 (current, "Selected scan", SELECTED)):
         if pattern is None:
             continue
         x, y = _display_points(pattern)
@@ -267,7 +285,9 @@ def _evolution_figure(view_rows, patterns, scans, selected_id, current, earlier,
         zmin=low, zmax=high, colorscale=palette, name="Measured heat map",
         hoverongaps=False, showscale=True, connectgaps=False, zsmooth=False,
         meta={**identity, "run_ids": [row["run_id"] for row in view_rows],
-              "display_binning": "maximum of native samples in fully observed cells; partial cells blank"},
+              "display_binning": "maximum of native samples in fully observed cells; partial cells blank",
+              "coordinate_bins": len(centers),
+              "resolution_reduced": max_columns < min(1200, native_size)},
         hovertemplate="%{text}<br>x=%{x:.5g}<extra></extra>",
         colorbar={"orientation": "v", "x": 1.01,
                   "y": row_heights[1] * (1 - .045) / 2,
@@ -300,7 +320,7 @@ def _evolution_figure(view_rows, patterns, scans, selected_id, current, earlier,
                    if "q0" in event else "")
                 + f"<br>Model attention {_score_label(event['attention_score'])} (not calibrated)"
             )
-            if row["run_id"] == selected_id:
+            if row["run_id"] == selected_id and show_selected_regions:
                 fig.add_vrect(x0=event["x0"], x1=event["x1"],
                               fillcolor=color_value,
                               opacity=.16 if event_index == selected_event else .075,
@@ -411,6 +431,20 @@ def _condition_label(scan, preferred=None):
         provenance = "in run title" if source == "nominal title" else source
         return f"{prefix}{number:g} {unit} {provenance}"
     return "Condition unavailable"
+
+
+def _comparison_label(before, after):
+    def name(scan):
+        label = (f"Run {scan['run_number']}" if scan.get('run_number') is not None
+                 and scan.get('instrument') != 'HB2A' else scan_label(scan))
+        value = condition_order_value(scan, 'temperature')
+        if value is not None:
+            suffix = ' nominal' if value[2] == 'nominal title' else ''
+            label += f" ({value[0]:g} K{suffix})"
+        return label
+    bank = before.get('bank')
+    prefix = f"Bank {bank}: " if bank is not None and bank == after.get('bank') else ''
+    return f"{prefix}{name(before)} → {name(after)}"
 
 
 def _acquired_label(scan):
@@ -597,8 +631,8 @@ def _display_scale(before, after, mode):
 def _pair_figure(before, after, events, selected=None, scale="linear"):
     transform, ylabel = _display_scale(before, after, scale)
     fig = go.Figure()
-    for pattern, name, color in ((before, "Earlier", "#2864b4"),
-                                 (after, "Current", "#df542d")):
+    for pattern, name, color in ((before, "Earlier", REFERENCE),
+                                 (after, "Current", SELECTED)):
         x, y = _display_points(pattern)
         raw = np.asarray(y, dtype=float)
         fig.add_trace(go.Scattergl(x=x, y=transform(raw), customdata=raw,
@@ -626,7 +660,7 @@ def _pair_figure(before, after, events, selected=None, scale="linear"):
 def _baseline_figure(pattern):
     x, y = _display_points(pattern)
     fig = go.Figure(go.Scattergl(x=x, y=y, mode="lines", name="Baseline",
-                                 line={"color": "#2864b4", "width": 1.7},
+                                 line={"color": REFERENCE, "width": 1.7},
                                  connectgaps=False))
     fig.update_layout(template="plotly_white", height=300,
                       margin={"l": 60, "r": 20, "t": 28, "b": 52},
@@ -675,8 +709,8 @@ def _focus_figure(before, after, event):
     hi = min(float(min(before.x[-1], after.x[-1])), float(event["x1"] + margin))
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=.13,
                         row_heights=[.7, .3])
-    for pattern, name, color in ((before, "Earlier", "#2864b4"),
-                                 (after, "Current", "#df542d")):
+    for pattern, name, color in ((before, "Earlier", REFERENCE),
+                                 (after, "Current", SELECTED)):
         inside = (pattern.x >= lo) & (pattern.x <= hi)
         y = np.where(pattern.valid[inside], pattern.intensity[inside], np.nan)
         fig.add_trace(go.Scatter(x=pattern.x[inside], y=y, mode="lines+markers",
@@ -742,6 +776,9 @@ class UnetTransitionMixin:
         previous_task = getattr(self, "_unet_transition_task", None)
         if previous_task is not None and not previous_task.done():
             previous_task.cancel()
+        previous_pair_task = getattr(self, '_unet_explicit_pair_task', None)
+        if previous_pair_task is not None and not previous_pair_task.done():
+            previous_pair_task.cancel()
         self._optional_unet_sources = ([], [])
         self._unet_transition_engine = self._new_unet_transition_engine()
         self._unet_transition_report = {"records": [], "groups": []}
@@ -751,6 +788,10 @@ class UnetTransitionMixin:
         self._unet_transition_generation = previous_generation + 1
         self._unet_transition_request = None
         self._unet_transition_task = None
+        self._unet_explicit_pair_key = None
+        self._unet_explicit_pair_result = None
+        self._unet_explicit_pair_task = None
+        self._unet_transition_display_row = None
         self._unet_transition_sources_cache = []
         self._unet_transition_map_ids = []
         self._unet_transition_map_revision = getattr(self, "_unet_transition_map_revision", 0) + 1
@@ -769,6 +810,7 @@ class UnetTransitionMixin:
             "transition_evidence_mode": "unet",
             "unet_transition_series": "", "unet_transition_series_options": [],
             "unet_transition_selected": "", "unet_transition_scans": [],
+            "unet_transition_reference_scan": "",
             "unet_transition_scan_cards": [], "unet_transition_series_summary": "No measured series yet",
             "unet_transition_prev_disabled": True, "unet_transition_next_disabled": True,
             "unet_transition_follow": True, "unet_transition_loading": False,
@@ -816,7 +858,8 @@ class UnetTransitionMixin:
                 {"title": "Cividis", "value": "Cividis"},
             ],
             "unet_transition_map_window": 30,
-            "unet_transition_map_window_options": [30, 60, 100],
+            "unet_transition_map_window_input": "30",
+            "unet_transition_map_window_error": "",
             "unet_transition_map_height": 470,
             "unet_transition_map_cursor_top": 0,
             "unet_transition_map_cursor_height": 0,
@@ -899,10 +942,16 @@ class UnetTransitionMixin:
                                 items=("unet_transition_series_options",),
                                 update_modelValue=(self.select_unet_transition_series, "[$event]"),
                                 density="compact", variant="outlined", hide_details=True)
-                vuetify.VAutocomplete(label="Inspect scan", v_model=("unet_transition_selected",),
+                vuetify.VAutocomplete(label="Selected scan (B)", v_model=("unet_transition_selected",),
                                       items=("unet_transition_scans",),
                                       update_modelValue=(self.select_unet_transition_scan, "[$event]"),
                                       density="compact", variant="outlined", hide_details=True)
+                vuetify.VAutocomplete(label="Reference scan (A; optional)", v_model=("unet_transition_reference_scan",),
+                                      items=("unet_transition_scans",), clearable=True,
+                                      update_modelValue=(self.select_unet_transition_reference_scan, "[$event]"),
+                                      density="compact", variant="outlined", hide_details=True)
+                vuetify.VBtn("Swap A / B", click=self.swap_unet_transition_pair,
+                             disabled=("!unet_transition_reference_scan",), variant="outlined", size="small")
                 with html.Div(classes="radar-tracker-scan-arrows"):
                     vuetify.VBtn("↑ Previous", click=self.previous_unet_transition_scan,
                                  disabled=("unet_transition_prev_disabled",),
@@ -955,10 +1004,12 @@ class UnetTransitionMixin:
                                 items=("unet_transition_palette_options",),
                                 update_modelValue=(self.select_unet_transition_palette, "[$event]"),
                                 density="compact", variant="outlined", hide_details=True)
-                vuetify.VSelect(label="Scans in map", v_model=("unet_transition_map_window",),
-                                items=("unet_transition_map_window_options",),
+                vuetify.VTextField(label="Scans in map", v_model=("unet_transition_map_window_input",),
+                                type="number", min=1, step=1,
                                 update_modelValue=(self.select_unet_transition_map_window, "[$event]"),
                                 density="compact", variant="outlined", hide_details=True)
+            html.P("{{ unet_transition_map_window_error }}", v_if="!!unet_transition_map_window_error",
+                   classes="radar-section-help")
             with html.Div(classes="radar-tracker-map-actions", v_show="!unet_transition_loading"):
                 with html.Div(classes="radar-tracker-map-context"):
                     html.Strong("Comparison: {{ unet_transition_pair_label }}")
@@ -1295,6 +1346,47 @@ class UnetTransitionMixin:
         self._render_unet_transition_tracking()
         state.flush()
 
+    def _explicit_pair(self, before, after):
+        """Run a separately selected pair without rewriting the series results."""
+        engine = self._unet_transition_engine
+        generation = self._unet_transition_generation
+        key = digest([generation, self._unet_transition_scope, source_signature(before),
+                      source_signature(after), engine.predictor.metadata])
+        if key == self._unet_explicit_pair_key:
+            return self._unet_explicit_pair_result
+        task = self._unet_explicit_pair_task
+        if task is not None and not task.done():
+            task.cancel()
+        self._unet_explicit_pair_key = key
+        self._unet_explicit_pair_result = None
+
+        def failure(error):
+            return {'run_id': str(after['run_id']), 'previous': str(before['run_id']),
+                    'status': 'unsupported', 'attention': 'uncertain', 'events': [],
+                    'comparison': None, 'reason': str(error), 'explicit_pair': True}
+
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            try:
+                self._unet_explicit_pair_result = engine.compare_pair(before, after)
+            except (OSError, ValueError, TypeError, UnicodeError, RuntimeError) as error:
+                self._unet_explicit_pair_result = failure(error)
+            return self._unet_explicit_pair_result
+
+        async def run():
+            try:
+                result = await asyncio.to_thread(engine.compare_pair, before, after)
+            except (OSError, ValueError, TypeError, UnicodeError, RuntimeError) as error:
+                result = failure(error)
+            if (key == self._unet_explicit_pair_key and generation == self._unet_transition_generation
+                    and engine is self._unet_transition_engine):
+                self._unet_explicit_pair_result = result
+                self._render_unet_transition_tracking()
+                self.server.state.flush()
+        self._unet_explicit_pair_task = loop.create_task(run())
+        return None
+
     def _render_unet_transition_tracking(self):
         state = self.server.state
         group = next((item for item in self._unet_transition_report["groups"]
@@ -1313,6 +1405,8 @@ class UnetTransitionMixin:
                        f"{_condition_label(self._unet_transition_scans.get(row['run_id'], {}), state.unet_transition_order)}"),
              "value": row["run_id"]} for row in rows]
         ids = [row["run_id"] for row in rows]
+        if state.unet_transition_reference_scan not in ids:
+            state.unet_transition_reference_scan = ""
         if state.unet_transition_follow or state.unet_transition_selected not in ids:
             timed = [run_id for run_id in ids
                      if not acquisition_key(self._unet_transition_scans[run_id])[0]]
@@ -1362,6 +1456,17 @@ class UnetTransitionMixin:
         ) if scope else "No compatible source scope."
         state.unet_transition_history = _history_figure(rows, self._unet_transition_scans)
         row = next((item for item in rows if item["run_id"] == state.unet_transition_selected), None)
+        reference_id = state.unet_transition_reference_scan
+        if row is not None and reference_id:
+            if reference_id == row['run_id']:
+                row = {**row, 'status': 'same', 'previous': None, 'events': [], 'explicit_pair': True}
+            else:
+                result = self._explicit_pair(self._unet_transition_scans[reference_id],
+                                             self._unet_transition_scans[row['run_id']])
+                row = result if result is not None else {
+                    **row, 'status': 'pair_pending', 'previous': None, 'events': [],
+                    'reason': 'Comparing the selected scans…', 'explicit_pair': True}
+        self._unet_transition_display_row = row
         state.unet_transition_events = []
         state.unet_transition_notice = ""
         state.unet_transition_pair_context = ""
@@ -1393,7 +1498,7 @@ class UnetTransitionMixin:
         state.unet_transition_selected_has_fit = False
         if row is None:
             state.unet_transition_summary = "Waiting for compatible measured scans"
-            self._update_unet_transition_map(rows, position)
+            self._update_unet_transition_map(rows, position, pair_row=row)
             return
         scan = self._unet_transition_scans[row["run_id"]]
         label = scan_label(scan)
@@ -1405,23 +1510,24 @@ class UnetTransitionMixin:
                 for trace in state.unet_transition_selected_fit["data"])
         except (OSError, ValueError, TypeError) as error:
             state.unet_transition_selected_fit_note = f"Fit display unavailable: {error}"
-        if row["status"] == "initial":
-            state.unet_transition_summary = f"{label} establishes this series"
-            state.unet_transition_pair_label = f"{label} · baseline scan"
-            state.unet_transition_pair_context = f"{_condition_label(scan, state.unet_transition_order)} · {_acquired_label(scan)}. The next scan begins pairwise comparison."
-            state.unet_transition_attention_label = "Baseline"
+        if row["status"] in {"initial", "same"}:
+            same = row['status'] == 'same'
+            state.unet_transition_summary = f"{label}: select two different scans for a model comparison" if same else f"{label} establishes this series"
+            state.unet_transition_pair_label = f"{label} · same scan" if same else f"{label} · baseline scan"
+            state.unet_transition_pair_context = "The same scan is selected for A and B; no model comparison was run." if same else f"{_condition_label(scan, state.unet_transition_order)} · {_acquired_label(scan)}. The next scan begins pairwise comparison."
+            state.unet_transition_attention_label = "No comparison" if same else "Baseline"
             state.unet_transition_attention_tone = "baseline"
             try:
                 state.unet_transition_profile = _baseline_figure(self._unet_transition_engine.load(scan).pattern)
             except (OSError, ValueError, TypeError) as error:
                 state.unet_transition_notice = f"Baseline curve display unavailable: {error}"
-            self._update_unet_transition_map(rows, position)
+            self._update_unet_transition_map(rows, position, pair_row=row)
             return
         if not row["previous"]:
             state.unet_transition_summary = f"{label}: {row['reason'] or 'comparison unavailable'}"
-            state.unet_transition_pair_label = f"{label} · comparison unavailable"
+            state.unet_transition_pair_label = (f"{label} · comparing selected scans" if row['status']=='pair_pending' else f"{label} · comparison unavailable")
             state.unet_transition_pair_context = row["reason"] or "Waiting for a compatible measured predecessor."
-            self._update_unet_transition_map(rows, position)
+            self._update_unet_transition_map(rows, position, pair_row=row)
             return
         before = self._unet_transition_scans[row["previous"]]
         after = scan
@@ -1454,14 +1560,14 @@ class UnetTransitionMixin:
                                     (f"{len(events)} local feature box(es)" if events else
                                      "no supported local box" if row["status"] == "valid" else
                                      "comparison uncertain"))
-        state.unet_transition_pair_label = f"{scan_label(before)} → {label}"
+        state.unet_transition_pair_label = _comparison_label(before, after)
         state.unet_transition_pair_context = (
             f"{_condition_label(before, state.unet_transition_order)} → {_condition_label(after, state.unet_transition_order)} · "
-            f"{row.get('reference_steps', 1)} scan "
-            f"{'step' if row.get('reference_steps', 1) == 1 else 'steps'} in chosen order · "
+            + ("Explicit reference → selected pair · " if row.get('explicit_pair') else
+               f"{row.get('reference_steps', 1)} scan {'step' if row.get('reference_steps', 1) == 1 else 'steps'} in chosen order · ") +
             f"{_acquired_label(before)} → {_acquired_label(after)}"
             + (" · Directional labels follow reference → selected; reverse order is not separately validated."
-               if state.unet_transition_direction == "descending" else "")
+               if row.get('explicit_pair') or state.unet_transition_direction == "descending" else "")
         )
         state.unet_transition_attention_label = (
             f"Review needed · {len(events)} candidate{'s' if len(events) != 1 else ''}"
@@ -1543,7 +1649,7 @@ class UnetTransitionMixin:
                 earlier, current, events[selected] if selected >= 0 else None)
         except (OSError, ValueError, TypeError) as error:
             state.unet_transition_notice = f"Curve display unavailable: {error}"
-        self._update_unet_transition_map(rows, position)
+        self._update_unet_transition_map(rows, position, pair_row=row)
 
     def _cached_unet_transition_fit(self, scan):
         # A delayed redraw may still hold the previous scan while its revised
@@ -1557,11 +1663,15 @@ class UnetTransitionMixin:
             self._unet_transition_fit_cache[key] = _fit_figure_for_scan(scan, measured)
         return self._unet_transition_fit_cache[key]
 
-    def _update_unet_transition_map(self, rows, position):
+    def _update_unet_transition_map(self, rows, position, pair_row=None):
         state = self.server.state
         if not rows or position < 0:
             self._clear_unet_transition_map("Waiting for measured scans")
             return
+        display = getattr(self, '_unet_transition_display_row', None)
+        if (pair_row is None and state.unet_transition_reference_scan and display
+                and display.get('run_id') == rows[position]['run_id']):
+            pair_row = display
         color_key = (self._unet_transition_signature, state.unet_transition_series,
                      state.unet_transition_color_scale)
         if self._unet_transition_color_signature != color_key:
@@ -1593,7 +1703,7 @@ class UnetTransitionMixin:
             state.unet_transition_overlay_types = [
                 name for name in visible_types if counts[name]
             ]
-        width = min(max(1, int(state.unet_transition_map_window)), 100)
+        width = min(max(1, int(state.unet_transition_map_window)), len(rows))
         max_start = max(0, len(rows) - width)
         if state.unet_transition_map_manual_scroll:
             start = max(0, min(int(state.unet_transition_map_start) - 1, max_start))
@@ -1616,7 +1726,7 @@ class UnetTransitionMixin:
             f"{start + 1}–{start + len(view_rows)} / {len(rows)}"
             if max_start else f"{len(rows)} scans")
         try:
-            selected = rows[position]
+            selected = pair_row or rows[position]
             retain = getattr(self._unet_transition_engine, "retain_sources", None)
             if retain is not None:
                 retained_ids = [selected["run_id"]]
@@ -1624,8 +1734,9 @@ class UnetTransitionMixin:
                     retained_ids.append(selected["previous"])
                 retained_ids.extend(row["run_id"] for row in view_rows)
                 retain([self._unet_transition_scans[run_id] for run_id in dict.fromkeys(retained_ids)])
-            patterns = [self._unet_transition_engine.load(self._unet_transition_scans[row["run_id"]]).pattern
-                        for row in view_rows]
+            def patterns():
+                for row in view_rows:
+                    yield self._unet_transition_engine.load(self._unet_transition_scans[row["run_id"]]).pattern
             current = self._unet_transition_engine.load(
                 self._unet_transition_scans[selected["run_id"]]).pattern
             earlier = (self._unet_transition_engine.load(
@@ -1641,7 +1752,7 @@ class UnetTransitionMixin:
                 view_rows, patterns, self._unet_transition_scans,
                 selected["run_id"], current, earlier,
                 selected_types=set(state.unet_transition_overlay_types or []),
-                selected_event=state.unet_transition_selected_event,
+                selected_event=(-1 if selected.get('explicit_pair') else state.unet_transition_selected_event),
                 scale=state.unet_transition_color_scale, palette=state.unet_transition_palette,
                 zoom=self._unet_transition_x_range,
                 revision=self._unet_transition_zoom_revision,
@@ -1650,7 +1761,7 @@ class UnetTransitionMixin:
                 order_label=order_title,
                 order_by=state.unet_transition_order,
                 identity=identity, reference_id=selected.get("previous"),
-                height=map_height,
+                height=map_height, show_selected_regions=not selected.get('explicit_pair'),
             )
             self._unet_transition_map_ids = [row["run_id"] for row in view_rows]
             self._unet_transition_map_identity = identity
@@ -1661,10 +1772,18 @@ class UnetTransitionMixin:
             total = sum(len(row.get("events") or []) for row in rows)
             span = (f" · map rows {start + 1}–{start + len(view_rows)} of {len(rows)}"
                     if len(view_rows) < len(rows) else "")
+            heatmap = next(trace for trace in figure['data'] if trace.get('name') == 'Measured heat map')
+            map_meta = heatmap.get('meta') or {}
+            resolution_note = (f" Map uses {map_meta['coordinate_bins']} coordinate bins to display all "
+                               f"{len(view_rows)} scans; show fewer scans for finer map detail."
+                               if map_meta.get('resolution_reduced') else '')
             state.unet_transition_overlay_summary = (
                 f"Showing {shown} of {total} suggested regions highlighted{span}."
                 + (f" {saturated} heat-map cells exceed the locked color range."
                    if saturated else "")
+                + (' Map regions use the series comparison setting; clear the explicit reference to inspect those regions.'
+                   if state.unet_transition_reference_scan else '')
+                + resolution_note
             )
         except (OSError, ValueError, TypeError, KeyError) as error:
             self._clear_unet_transition_map("Measured heat map unavailable")
@@ -1752,6 +1871,24 @@ class UnetTransitionMixin:
         self.server.state.unet_transition_map_manual_scroll = False
         self._render_unet_transition_tracking()
 
+    def select_unet_transition_reference_scan(self, value, **_):
+        ids = {row['value'] for row in self.server.state.unet_transition_scans}
+        self.server.state.unet_transition_reference_scan = value if value in ids else ''
+        self.server.state.unet_transition_selected_event = -1
+        self.server.state.unet_transition_feature_filter = 'all'
+        self._render_unet_transition_tracking()
+
+    def swap_unet_transition_pair(self, **_):
+        state = self.server.state
+        reference, selected = state.unet_transition_reference_scan, state.unet_transition_selected
+        ids = {row['value'] for row in state.unet_transition_scans}
+        if reference in ids and selected in ids:
+            state.unet_transition_reference_scan, state.unet_transition_selected = selected, reference
+            state.unet_transition_follow = False
+            state.unet_transition_selected_event = -1
+            state.unet_transition_feature_filter = 'all'
+            self._render_unet_transition_tracking()
+
     def previous_unet_transition_scan(self, **_):
         ids = [row["value"] for row in self.server.state.unet_transition_scans]
         current = self.server.state.unet_transition_selected
@@ -1776,8 +1913,7 @@ class UnetTransitionMixin:
             x = float(event["points"][0]["x"] if isinstance(event, dict) else event)
         except (TypeError, ValueError, KeyError, IndexError):
             return
-        row = next((item for item in self._unet_transition_report["records"]
-                    if item["run_id"] == self.server.state.unet_transition_selected), None)
+        row = self._unet_transition_display_row
         events = (row or {}).get("events") or []
         inside = [index for index, item in enumerate(events)
                   if item["x0"] <= x <= item["x1"]]
@@ -1801,6 +1937,9 @@ class UnetTransitionMixin:
                 self.select_unet_transition_scan(token)
             return
         if name == "U-Net overlays":
+            if self.server.state.unet_transition_reference_scan:
+                self.server.state.unet_transition_notice = 'Map regions use the series comparison setting. Clear the explicit reference to inspect those regions.'
+                return
             try:
                 run_id, raw_index = str(token).rsplit("|", 1)
                 event_index = int(raw_index)
@@ -1865,14 +2004,20 @@ class UnetTransitionMixin:
             self._render_unet_transition_tracking()
 
     def select_unet_transition_map_window(self, value, **_):
-        try:
-            width = int(value)
-        except (TypeError, ValueError):
+        state = self.server.state
+        text = str(value or '').strip()
+        # Values larger than any practical series still mean "all available
+        # scans". Avoid converting arbitrary-length input to a Python or JS
+        # integer, and preserve the user's original number in the text field.
+        digits = text.lstrip('0')
+        if not text.isascii() or not text.isdigit() or not digits:
+            state.unet_transition_map_window_error = 'Enter a positive whole number of scans.'
             return
-        if width in {30, 60, 100}:
-            self.server.state.unet_transition_map_window = width
-            self.server.state.unet_transition_map_manual_scroll = False
-            self._render_unet_transition_tracking()
+        state.unet_transition_map_window_error = ''
+        state.unet_transition_map_window_input = text
+        state.unet_transition_map_window = int(digits) if len(digits) <= 15 else 9_007_199_254_740_991
+        state.unet_transition_map_manual_scroll = False
+        self._render_unet_transition_tracking()
 
     def select_unet_transition_map_start(self, value, **_):
         try:

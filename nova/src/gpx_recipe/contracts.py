@@ -91,7 +91,7 @@ def validate_plan(plan, context):
                 from .convergence import require_screen_support
                 require_screen_support(context)
             if "histogram" in target and target["histogram"] not in hists:
-                raise ValueError("Unknown histogram " + str(target["histogram"]))
+                raise ValueError(f"Stage {stage.get('title') or stage.get('id')}: unknown histogram {target['histogram']}. Choose one of the inspected histogram keys: "+', '.join(sorted(hists)))
             phase = phases.get(target.get("phase"))
             if "phase" in target and phase is None:
                 raise ValueError("Unknown phase " + str(target["phase"]))
@@ -115,9 +115,10 @@ def validate_plan(plan, context):
                     raise ValueError("Version 1 supports isotropic displacement parameters only")
                 if "X" in flags and matches[0].get("position_dof") == 0:
                     raise ValueError(f"{target['phase']}:{target['atom']} has no symmetry-independent positions")
-            if kind == 'instrument_profile' and (
-                    not isinstance(target['parameter'], str) or target['parameter'] not in {'X', 'Y', 'Z'}):
-                raise ValueError('Select an exact native TOF coefficient X, Y or Z')
+            if kind == 'instrument_profile':
+                from .tof_profile import TERMS
+                if not isinstance(target['parameter'], str) or target['parameter'] not in TERMS:
+                    raise ValueError(f"Stage {stage.get('title') or stage.get('id')}: select an exact native TOF key: sig-0, sig-1, sig-2, sig-q, X, Y or Z. The pinned GSAS-II has no sig-3 key; if σ3 was intended, identify the exact key or formula before continuing.")
             identity = (kind, target.get("phase"), target.get("histogram"), target.get("atom"), target.get("parameter"))
             if identity in seen:
                 raise ValueError("Duplicate target; combine flags explicitly")

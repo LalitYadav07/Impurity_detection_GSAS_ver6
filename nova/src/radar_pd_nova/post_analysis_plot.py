@@ -14,6 +14,7 @@ import textwrap
 import zipfile
 
 from .post_analysis import ViewSettings
+from .plot_colors import CATEGORICAL
 
 
 def _legend_phase(value):
@@ -159,18 +160,7 @@ def view_figure(view, settings: ViewSettings):
             f"Source bank {bank if bank is not None else 'not recorded'}" for bank in banks
         ],
     )
-    colors = (
-        "#176b48",
-        "#6554a4",
-        "#b05c23",
-        "#1c718c",
-        "#a13d67",
-        "#596538",
-        "#4b56aa",
-        "#9b552c",
-        "#476963",
-        "#845b80",
-    )
+    colors = CATEGORICAL
     samples = {s["sample"] for s in view.get("series", [])}
     all_branches = {p.get("branch") for s in view.get("series", []) for p in s["points"]}
     legend_keys = set()

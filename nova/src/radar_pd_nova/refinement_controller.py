@@ -214,9 +214,24 @@ def refinement_status_message(result, baseline, *, source=None):
     from .refinement_messages import sample_width_failure_message
     width_message=sample_width_failure_message(result,source)
     if width_message:return width_message
+    if (result.get('status') in {'failed','needs_review'} and
+            'violated physical/requested bounds' not in str(result.get('error') or '')):
+        stage=next((row for row in reversed(result.get('stage_outcomes') or [])
+                    if row.get('status') in {'failed','rejected','needs_review'}),None)
+        if stage:
+            label=stage.get('title') or stage.get('id') or 'Unknown stage'
+            reason=str(stage.get('reason') or result.get('error') or 'The worker did not report a cause.')
+            outcome=(' Previous checkpoint restored.' if stage.get('rollback')=='previous_checkpoint_restored' else '')
+            return f"Stage {label}: {reason.rstrip('.')}.{outcome} Review the stage settings and retained results."
     if result.get('rejected_stages'):
-        return ('Recipe finished with restored checkpoints. Rejected/skipped stages: '+', '.join(result['rejected_stages'])+
-                '. Their parameter changes were discarded; inspect the retained stage history before scientific use.')
+        outcomes={str(row.get('id')):row for row in result.get('stage_outcomes') or []}
+        failures=[]
+        for identifier in result['rejected_stages']:
+            row=outcomes.get(str(identifier),{})
+            label=row.get('title') or identifier
+            failures.append(f"{label}: {row['reason']}" if row.get('reason') else str(label))
+        return ('Recipe finished with restored checkpoints. Rejected/skipped stages: '+'; '.join(failures)+
+                '. Rejected parameter changes were discarded; inspect the retained stage history before scientific use.')
     completed=len(result.get('stages') or [])
     ready=(f"{completed} verified stage{'s' if completed!=1 else ''} completed. Final GPX ready for scientific review."
            if result.get('status')=='completed' and result.get('final_gpx')
@@ -461,12 +476,12 @@ class RefinementMixin(GuidedRefinementMixin):
     @staticmethod
     def _refinement_state_defaults():
         return dict(rf_mode='recipe',rf_busy=False,rf_loading=False,rf_catalog_message='',rf_message='',rf_preparation_progress='',rf_error='',rf_transport='',rf_source_qualification='',rf_can_load_baseline=False,rf_provider='Guided rules · no model call required',rf_illumine_configured=bool(os.environ.get('AZURE_ILLUMINE_API_KEY')),rf_bilbao_configured=bool(os.environ.get('BCS_API_KEY')),
-            rf_experiment='',rf_experiments=[],rf_source='',rf_sources=[],rf_source_details=[],rf_context_atoms=[],rf_context_search='',rf_scope='all',rf_samples=[],rf_sample_options=[],rf_scans=[],rf_scan_options=[],rf_banks=[],rf_bank_options=[],
-            rf_failure_policy='stop',rf_failure_policy_explicit=False,rf_plan_failure_notice='',rf_existing=True,rf_future=False,rf_scope_summary='No published GPXs available',rf_scope_token='',rf_question_answer='',rf_request='',rf_draft_status='',rf_cards=[],rf_questions=[],rf_assumptions=[],rf_plan_calls='',rf_model_tokens='',rf_model_cost='',rf_model_has_luna_price=False,rf_plan_ready=False,
+            rf_experiment='',rf_experiments=[],rf_source='',rf_sources=[],rf_source_details=[],rf_context_atoms=[],rf_context_profile_rows=[],rf_context_search='',rf_scope='scans',rf_samples=[],rf_sample_options=[],rf_scans=[],rf_scan_options=[],rf_banks=[],rf_bank_options=[],rf_scope_rows=[],
+            rf_failure_policy='stop',rf_failure_policy_explicit=False,rf_plan_failure_notice='',rf_existing=True,rf_future=False,rf_scope_summary='No published GPXs available',rf_scope_token='',rf_question_answer='',rf_request='',rf_draft_status='',rf_cards=[],rf_questions=[],rf_unsupported=[],rf_assumptions=[],rf_plan_calls='',rf_model_tokens='',rf_model_cost='',rf_model_has_luna_price=False,rf_plan_ready=False,
             rf_approved=False,rf_recipe_id='',rf_recipe_summary='',rf_active_summary='',rf_saved_recipe='',rf_recipe_versions=[],rf_recipe_filter='all',rf_metrics=[],rf_source_warnings=[],rf_future_armed=False,
             rf_checkpoint_runs=[],rf_checkpoint_run='',rf_checkpoint_options=[],rf_checkpoint_key='',rf_checkpoint_busy=False,rf_checkpoint_message='',rf_checkpoint_error='',
             rf_compatibility_rows=[],rf_compatibility_summary='',rf_compatibility_blocked=False,
-            rf_jobs=[],rf_job_search='',rf_job_status='all',rf_progress_text='No refinements started',rf_progress_percent=0,rf_selected_job='',rf_selected_title='',rf_selected_message='',rf_has_output=False,rf_output_provenance='',rf_empty_message=refinement_empty_message(),
+            rf_jobs=[],rf_job_search='',rf_job_status='all',rf_progress_text='No refinements started',rf_progress_percent=0,rf_selected_job='',rf_selected_title='',rf_selected_message='',rf_has_output=False,rf_output_provenance='',rf_empty_message=refinement_empty_message(),rf_recovery_available=False,rf_recovering=False,
             rf_result_tab='fit',rf_stage='final',rf_stages=[],rf_histogram='',rf_histograms=[],rf_axis='d',rf_display='compare',rf_fit=figure_json(empty_figure()),rf_fit_notice='',rf_rwp_summary='',rf_parameter_warnings=[],rf_convergence_notice='',rf_exposure_notice='',rf_zoom=0,rf_parallel_jobs=2,
             rf_trend=figure_json(empty_figure('Completed refinements will populate this trend')),rf_trend_notice='',rf_trend_stage='final',rf_trend_stage_options=[],rf_trend_metric='rwp',rf_trend_metrics=[dict(title='Rwp · original and polished',value='rwp')],rf_trend_axis='run_number',rf_trend_axes=[dict(title='Scan number',value='run_number')],rf_trend_display='absolute',rf_trend_temperature_span=True,
             rf_parameters=[],rf_parameter_search='',rf_parameter_notice='',rf_downloads=[],rf_download='',rf_can_open_gsas=False,rf_open_gsas_label='Open selected verified GPX in GSAS-II',rf_queue_running=False,rf_follow=True,rf_expanded=False)
@@ -734,15 +749,16 @@ class RefinementMixin(GuidedRefinementMixin):
         s.rf_source=draft.get('source_id','');s.rf_request=draft.get('request','')
         s.rf_failure_policy=(draft.get('plan') or {}).get('failure_policy','stop')
         s.rf_failure_policy_explicit=False
-        s.rf_scope=scope.get('mode','all');s.rf_samples=list(scope.get('samples',[]));s.rf_scans=list(scope.get('scans',[]));s.rf_banks=list(scope.get('banks',[]))
+        s.rf_scope=scope.get('mode','scans');s.rf_samples=list(scope.get('samples',[]));s.rf_scans=list(scope.get('scans',[]));s.rf_banks=list(scope.get('banks',[]))
         s.rf_existing=recipe.get('existing',True);s.rf_future=recipe.get('future',False);s.rf_selected_job='';s.rf_recipe_filter='all'
         if s.rf_mode!='models' and w and any(j['source']['experiment']==s.rf_experiment for j in w.state['jobs'].values()):s.rf_mode='results'
         self._refinement_sync()
 
     def _clear_refinement_output(self,*,clear_trends=False):
         """Release visible output ownership, retaining saved jobs and view caches."""
+        self._refinement_recovery_owner=None
         defaults=self._refinement_state_defaults()
-        fields=('rf_selected_job','rf_selected_title','rf_selected_message','rf_has_output','rf_empty_message',
+        fields=('rf_selected_job','rf_selected_title','rf_selected_message','rf_has_output','rf_empty_message','rf_recovery_available','rf_recovering',
             'rf_output_provenance','rf_parameters','rf_parameter_notice','rf_parameter_warnings','rf_convergence_notice',
             'rf_exposure_notice','rf_stages','rf_stage','rf_histograms','rf_histogram',
             'rf_downloads','rf_download','rf_rwp_summary','rf_fit_notice','rf_fit',
@@ -822,7 +838,8 @@ class RefinementMixin(GuidedRefinementMixin):
             and draft.get('request')==s.rf_request and draft.get('status')!='busy') else {}
         s.rf_cards=recipe_cards(displayed['plan'],displayed['context'],
             physical_banks=w.state['sources'].get(s.rf_source,{}).get('metadata',{}).get('physical_banks')) if displayed.get('plan') else []
-        s.rf_questions=(displayed.get('plan') or {}).get('questions',[])+(displayed.get('plan') or {}).get('unsupported',[])
+        s.rf_questions=(displayed.get('plan') or {}).get('questions',[])
+        s.rf_unsupported=(displayed.get('plan') or {}).get('unsupported',[])
         s.rf_assumptions=(displayed.get('plan') or {}).get('assumptions',[])
         s.rf_plan_failure_notice=failure_policy_notice(displayed.get('plan'))
         s.rf_plan_calls=f"{displayed.get('planning_calls',0)} model call(s) · native preflight passed" if displayed.get('preview') else ''
@@ -856,6 +873,26 @@ class RefinementMixin(GuidedRefinementMixin):
         if exposure_notice:s.rf_source_details.append(dict(label='Electrical exposure',value=exposure_notice))
         from gpx_recipe.phase_labels import phase_label
         s.rf_context_atoms=[dict(phase=phase_label(p),atom=a['label'],element=a['element'],adp=a['adp_type'],position_dof=a.get('position_dof'),occupancy=a.get('occupancy')) for p in source.get('context',{}).get('phases',[]) for a in p['atoms']]
+        from gpx_recipe.tof_profile import capability_records
+        histograms=source.get('context',{}).get('histograms',[])
+        physical_banks=(source.get('metadata') or {}).get('physical_banks') or {}
+        if not isinstance(physical_banks,dict):physical_banks={}
+        s.rf_context_profile_rows=[]
+        for hist in histograms:
+            inst=hist.get('instrument') or {}
+            bank=physical_banks.get(hist.get('name'))
+            if bank is None and len(histograms)==1:bank=source.get('bank')
+            owner=f"{hist.get('name',hist.get('key','Histogram'))} · physical bank {bank if bank is not None else 'not recorded'} · Type {inst.get('Type','unknown')}"
+            records=capability_records(hist)
+            for record in records:
+                s.rf_context_profile_rows.append(dict(id=hist['key']+':'+record['native_key'],histogram=owner,
+                    parameter=record['native_key'],value=str(record['value']) if record['present'] else 'Not present',
+                    status=('Available for recipe review' if record['can_refine'] else
+                            'Present; release not available for this profile' if record['present'] else 'Not present')))
+            for name in ('difC','difA','difB','Zero','alpha','beta-0','beta-1','beta-q','U','V','W','SH/L','alpha-0','alpha-1'):
+                if name in inst:
+                    s.rf_context_profile_rows.append(dict(id=hist['key']+':'+name,histogram=owner,parameter=name,
+                        value=str(inst[name]),status='Present; release not supported in this recipe'))
         self._guided_source_changed()
 
     def inspect_refinement_project(self,**_):
@@ -893,13 +930,16 @@ class RefinementMixin(GuidedRefinementMixin):
         s.rf_compatibility_rows=[];s.rf_compatibility_summary='';s.rf_compatibility_blocked=False
         if s.rf_plan_ready and getattr(s,'rf_existing',False):
             from gpx_recipe.compatibility import preview
-            scope=self._refinement_scope()
-            sources=[source for source in w.sources(s.rf_experiment) if scope.matches(source)]
-            report=preview(sources,draft['context'])
-            s.rf_compatibility_rows=report['rows']
-            s.rf_compatibility_summary=(f"{report['compatible']} match the recipe model · "
-                f"{report['incompatible']} need a separate recipe · {report['unverified']} not yet checked")
-            s.rf_compatibility_blocked=bool(report['incompatible'])
+            try:scope=self._refinement_scope()
+            except ValueError as exc:
+                s.rf_compatibility_summary=str(exc);s.rf_compatibility_blocked=True
+            else:
+                sources=[source for source in w.sources(s.rf_experiment) if scope.matches(source)]
+                report=preview(sources,draft['context'])
+                s.rf_compatibility_rows=report['rows']
+                s.rf_compatibility_summary=(f"{report['compatible']} match the recipe model · "
+                    f"{report['incompatible']} need a separate recipe · {report['unverified']} not yet checked")
+                s.rf_compatibility_blocked=bool(report['incompatible'])
         s.rf_recipe_summary=(f"Recipe {recipe['version']} · {len(recipe['baseline'])} captured results"+(' · future matches included' if recipe['future'] else '')) if recipe else ''
         plan=draft.get('plan') or {}
         s.rf_transfer_notice=(
@@ -926,10 +966,13 @@ class RefinementMixin(GuidedRefinementMixin):
             try:
                 scope=self._refinement_scope();snapshot,token=w.selection(scope,existing=s.rf_existing,future=s.rf_future)
                 selected=[v for v in sources if scope.matches(v)];self._refinement_selection_token=token;s.rf_scope_token=token
+                s.rf_scope_rows=[dict(id=v['id'],label=refinement_source_title(v),
+                    bank=str(v.get('bank') or 'Not reported'),
+                    checksum=str(v.get('source_sha256') or 'Not captured')) for v in selected]
                 s.rf_scope_summary=f"{len(selected)} available run results"+(' · matching future arrivals' if s.rf_future else ' · existing scans only')
-            except ValueError as exc:selected=[];self._refinement_selection_token='';s.rf_scope_token='';s.rf_scope_summary=str(exc)
-            s.rf_sources=[dict(title=refinement_source_title(v),value=v['id']) for v in selected]
-            if s.rf_source not in {v['id'] for v in selected}:s.rf_source=selected[0]['id'] if selected else ''
+            except ValueError as exc:selected=[];self._refinement_selection_token='';s.rf_scope_token='';s.rf_scope_summary=str(exc);s.rf_scope_rows=[]
+            s.rf_sources=[dict(title=refinement_source_title(v),value=v['id']) for v in sources]
+            if s.rf_source not in {v['id'] for v in sources}:s.rf_source=sources[0]['id'] if sources else ''
             self._refinement_sync_source()
             draft=w.state['drafts'].get(s.rf_experiment) or {}
             if draft.get('source_id')!=s.rf_source or not self._refinement_setup_matches(draft):
@@ -958,7 +1001,7 @@ class RefinementMixin(GuidedRefinementMixin):
                 needs_review=j['status']=='completed' and reviews[j['id']]['needs_review'],
                 review_message=reviews[j['id']]['message'] if j['status'] in {'completed','needs_review'} else j['message'],
                 filter_statuses=[j['status']]+(['needs_review'] if j['status']=='completed' and reviews[j['id']]['needs_review'] else []),
-                message=j['message'],recipe=', '.join(str(version.get(rid,'?')) for rid in j['recipes']),recipe_id=j['recipe_id'],recipe_ids=j['recipes'],has_output=bool((j.get('result') or {}).get('final_view') or (j.get('result') or {}).get('stages'))) for j in jobs]
+                message=j['message'],terminal_galaxy_failure=bool(j.get('terminal_galaxy_failure')),recipe=', '.join(str(version.get(rid,'?')) for rid in j['recipes']),recipe_id=j['recipe_id'],recipe_ids=j['recipes'],has_output=bool((j.get('result') or {}).get('final_view') or (j.get('result') or {}).get('stages'))) for j in jobs]
             completed=sum(j['status']=='completed' for j in jobs)
             terminal={'completed','failed','interrupted','needs_review','needs_recipe'}
             attention=sum(j['status'] in terminal-{'completed'} or (j['status']=='completed' and reviews[j['id']]['needs_review']) for j in jobs)
@@ -1072,7 +1115,12 @@ class RefinementMixin(GuidedRefinementMixin):
         s=self.server.state
         text=str(answer if answer is not None else s.rf_question_answer).strip()
         if s.rf_busy or not s.rf_questions or not text:return
-        request=s.rf_request+'\n\nClarification for this draft:\n'+text
+        native_key=re.fullmatch(r'\s*(sig-(?:0|1|2|q))\s*',text,re.I)
+        if native_key and any('no sig-3 key' in question for question in s.rf_questions):
+            request=re.sub(r'(?<![A-Za-z0-9_])(?:σ|sigma|sig)\s*[-_]?\s*[3₃](?![A-Za-z0-9_])',
+                           native_key.group(1).lower(),s.rf_request,flags=re.I)
+        else:
+            request=s.rf_request+'\n\nClarification for this draft:\n'+text
         s.rf_question_answer=''
         self.generate_refinement_recipe({'experiment':s.rf_experiment,'source':s.rf_source,'request':request})
 
@@ -1301,6 +1349,29 @@ class RefinementMixin(GuidedRefinementMixin):
         self.server.state.rf_follow=False
         self._refinement_schedule(self._select_refinement_job(str(uid)),'radar-refinement-select')
 
+    def recover_refinement_output(self,**_):
+        s=self.server.state;w=self._refinement_workspace;uid=s.rf_selected_job
+        job=w.state['jobs'].get(uid) if w else None
+        if s.rf_recovering or not job or not job.get('remote_action') or not job.get('result'):
+            return
+        experiment=s.rf_experiment
+        owner=object();self._refinement_recovery_owner=owner
+        def current():return (self._refinement_recovery_owner is owner and self._refinement_workspace is w
+                              and s.rf_selected_job==uid and s.rf_experiment==experiment)
+        s.rf_recovering=True;s.rf_error='';s.rf_selected_message='Recovering the existing Galaxy output; no refinement is being rerun.';s.flush()
+        async def recover():
+            try:
+                await asyncio.to_thread(w.recover_job_artifacts,uid)
+                if current():
+                    await self._select_refinement_job(uid,show_fit=True)
+            except Exception as exc:
+                if current():
+                    s.rf_error='Could not recover the existing Galaxy output: '+str(exc)+'. Check the saved job and artifacts in Galaxy History; no refinement was rerun.'
+            finally:
+                if current():
+                    self._refinement_recovery_owner=None;s.rf_recovering=False;s.flush()
+        self._refinement_schedule(recover(),'radar-refinement-recover-output')
+
     def select_refinement_trend_point(self,event,**_):
         """Open only the checkpoint represented by the clicked, current point."""
         s=self.server.state;w=self._refinement_workspace
@@ -1361,6 +1432,8 @@ class RefinementMixin(GuidedRefinementMixin):
 
     async def _select_refinement_job(self,uid,*,requested_stage=None,show_fit=False):
         s=self.server.state;w=self._refinement_workspace
+        if uid!=getattr(s,'rf_selected_job',''):
+            self._refinement_recovery_owner=None;s.rf_recovering=False
         owner=object();self._refinement_selection_owner=owner
         if not uid:
             self._clear_refinement_output();s.flush();return
@@ -1386,6 +1459,7 @@ class RefinementMixin(GuidedRefinementMixin):
         s.rf_convergence_notice='';s.rf_exposure_notice=refinement_exposure_notice(job['source'])
         s.rf_expanded=False
         result=job.get('result') or {};s.rf_can_open_gsas=False;s.rf_open_gsas_label='Open selected verified GPX in GSAS-II'
+        s.rf_recovery_available=bool(job.get('remote_action') and result.get('status') in {'completed','needs_review'})
         s.flush()
         if result and not Path(result.get('directory','')).is_dir() and job.get('remote_action'):
             try:
@@ -1419,7 +1493,9 @@ class RefinementMixin(GuidedRefinementMixin):
                     s.rf_display='polished'
             except Exception as exc:
                 if not current():return
-                s.rf_error=str(exc);s.rf_has_output=False;baseline=None
+                s.rf_error=('Could not open the saved fit artifact: '+str(exc)+
+                    ('. Use Recover saved output to recheck the existing Galaxy job; no refinement will be rerun.' if job.get('remote_action') else '. Restore the saved workspace and its artifacts; no refinement was rerun.'))
+                s.rf_has_output=False;baseline=None
         stage_labels={v['gpx']:(f"Stage {positions[v['id']]} GPX" if v['id'] in positions else 'Retained stage GPX')+
                       f" · {v['title']}" for v in stages}
         s.rf_downloads=[dict(title=('Final refined GPX' if name==result.get('final_gpx') else stage_labels.get(name,name)),value=name,

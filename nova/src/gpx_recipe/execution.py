@@ -345,14 +345,16 @@ def run_plan(source, output, plan, *, approved=None, preview=False):
     declared_relations = {}
     rejected = set()
     normalized_histograms = set(context.get("normalized_histograms",[]))
+    current_stage = None
     try:
         for stage, display in zip(plan["stages"], stage_table(plan, context)):
+            current_stage = display
             started = time.monotonic()
             rejected_names={name.casefold() for name in rejected}
             dependency_failures=[name for name in stage.get('depends_on',[]) if name.casefold() in rejected_names]
             if dependency_failures:
                 result['stages'].append({**display,'status':'skipped','reason':'Required stages were rejected: '+', '.join(dependency_failures)})
-                rejected.add(stage['id']);continue
+                rejected.add(stage['id']);current_stage = None;continue
             rollback=output.with_name(output.stem+'_before_stage.gpx')
             project.save(str(output));shutil.copy2(output,rollback)
             prior_constraints=copy.deepcopy(added_constraints)
@@ -479,6 +481,7 @@ def run_plan(source, output, plan, *, approved=None, preview=False):
                 write_json(result_path,result)
             finally:
                 rollback.unlink(missing_ok=True)
+            current_stage = None
         result["status"] = "preview_passed" if preview else "completed_needs_scientific_review"
         result['rejected_stages']=sorted(rejected)
         if rejected and not any(row.get('status')=='completed' for row in result['stages']):
@@ -488,6 +491,13 @@ def run_plan(source, output, plan, *, approved=None, preview=False):
             for p in project.phases()]
         result["output_gpx_sha256"] = hashlib.sha256(output.read_bytes()).hexdigest()
     except Exception as exc:
+        if current_stage is not None:
+            if not result['stages'] or result['stages'][-1].get('id') != current_stage.get('id'):
+                result['stages'].append({**current_stage})
+            failed = result['stages'][-1]
+            if failed.get('status') not in {'completed', 'rejected', 'skipped'}:
+                failed['status'] = 'failed'
+            failed.setdefault('reason', str(exc))
         if result["stages"]:
             result["stages"][-1].setdefault("elapsed_seconds",time.monotonic()-started)
         result.update(status="failed", error_type=type(exc).__name__, error=str(exc))

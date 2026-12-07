@@ -128,6 +128,10 @@ class RuntimeUnavailable(RuntimeError):
     pass
 
 
+class GalaxyJobFailed(RuntimeError):
+    """Galaxy reported a terminal job failure, not an observation timeout."""
+
+
 class LocalRefinementRuntime:
     kind='local'
 
@@ -345,7 +349,8 @@ class GalaxyRefinementRuntime(LocalRefinementRuntime):
             if time.monotonic()-started>self.timeout:raise RuntimeUnavailable('Galaxy refinement is still pending; recover the existing job before retrying')
             time.sleep(self.poll_seconds);self.service.refresh_utility(job)
             report_progress()
-        if job.status==RunStatus.ERROR:raise RuntimeError(job.message or 'The Galaxy refinement worker failed')
+        if job.status==RunStatus.ERROR:
+            raise GalaxyJobFailed(f"Galaxy job {job.galaxy_job_id or 'unknown'} failed: {job.message or 'The refinement worker failed'}. Inspect its Galaxy History details; no replacement was submitted.")
         if job.status==RunStatus.CANCELLED:raise RuntimeUnavailable('The Galaxy refinement job was cancelled; it is not still queued')
         bundle=job.outputs.get('result_bundle')
         if not bundle:raise RuntimeError('Galaxy refinement completed without its result bundle')

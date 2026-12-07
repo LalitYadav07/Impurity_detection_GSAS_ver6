@@ -424,6 +424,7 @@ class UtilityActionRecord(BaseModel):
     inputs: dict[str, Any] = Field(default_factory=dict)
     galaxy_job_id: str | None = None
     entrypoint_id: str | None = None
+    interactive_was_ready: bool = False
     status: RunStatus = RunStatus.NEW
     outputs: dict[str, str] = Field(default_factory=dict)
     message: str = ""

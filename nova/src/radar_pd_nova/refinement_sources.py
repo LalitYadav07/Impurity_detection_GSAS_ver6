@@ -67,7 +67,10 @@ def published_selection_key(source: dict) -> str:
 
 
 def refinement_source_title(source: dict) -> str:
+    from .scan_conditions import condition_display, qualified_metadata
     title=f"{source['scan_label']} · {source['sample_label']}"
+    temperature=qualified_metadata(source.get('metadata') or {}).get('temperature')
+    title+=' · '+(condition_display(temperature, 'Temperature') or 'Temperature not recorded')
     if source.get('explicit_checkpoint'):
         title+=' · candidate '+str(source.get('collection_name') or source['id'])
     return title

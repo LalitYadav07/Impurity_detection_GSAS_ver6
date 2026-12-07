@@ -66,6 +66,10 @@ class SetupEditorMixin:
             variant="outlined",
             disabled=(locked,) if locked else False,
         )
+        with html.Details(classes='radar-field-note'):
+            html.Summary('How background points work')
+            html.P('Automatic fixed points estimate a smooth baseline from the measured pattern and fit the selected function to those support points. Review the result: extra terms can absorb broad real scattering.')
+            html.P('In the GSAS-II desktop, select the histogram’s Background, choose Fixed Points → Add, then click the pattern where the background should pass. Use Fixed Points → Fit after adding enough points; add more points or reduce the number of varied terms if GSAS-II reports too few. The fit clears instrument-parameter refinement flags, so review those flags afterward.')
         with html.Div(classes="radar-field-pair"):
             vuetify.VSelect(
                 label="Function",

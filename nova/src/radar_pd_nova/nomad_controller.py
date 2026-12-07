@@ -47,7 +47,8 @@ class NomadExperimentSettings(PowgenExperimentSettings):
 
 def discover_nomad_samples(ipts, sample_index, subfolder=nomad.MODERN_FOLDER, *, progress=None):
     definition=WatchDefinition(ipts,subfolder,'samples','samples','profile-required',instrument='NOM')
-    options=nomad.source_options(ipts)
+    from .source_folder_preview import describe_folders
+    options=describe_folders(nomad.source_options(ipts), lambda folder: nomad.source_directory(ipts,folder))
     root=Path(definition.source_directory)
     runs=discover_from_listing(definition,nomad.directory_listing(root)) if root.is_dir() else []
     kwargs={'progress':progress} if progress is not None else {}
@@ -156,7 +157,7 @@ def preflight_nomad_experiment(ipts, *, selected_sample_ids=None, selected_banks
         'reviewed_scan_count':stats['reviewed_scan_count'],'run_review_complete':stats['run_review_complete'],
         'available_banks':sorted(available), 'bank_details':[{'bank':b.bank,'angle':b.angle,
             'approx_d_min':b.minimum_tof/b.difc,'approx_d_max':b.maximum_tof/b.difc,
-            'quality_errors':sorted(bank_quality.get(b.bank,()))} for b in (setups[-1].banks if setups else [])],
+            'quality_errors':sorted(bank_quality.get(b.bank,())), 'quality_details':list(b.quality_details)} for b in (setups[-1].banks if setups else [])],
         'first_run':runs[0].run_id if runs else '', 'latest_run':latest.run_id if latest else '',
         'latest_file':Path(latest.source_path).name if latest else '',
         'latest_start_time':metadata.get('start_time',''),'sample_display':f"{metadata.get('sample_id','')} | {metadata.get('sample_name','')}",
@@ -164,7 +165,7 @@ def preflight_nomad_experiment(ipts, *, selected_sample_ids=None, selected_banks
         'selected_wavelength':'Broadband TOF','detected_wavelength':'','wavelength_source':'NOMAD: no monochromatic wavelength selection',
         'profile_filename':Path(profile_path).name if profile_path else '',
         'profile_source':'Explicit user-supplied physical/profile bank mapping; not automatically validated',
-        'profile_error':'; '.join(errors[:5]),'quality_notices':list(dict.fromkeys(notices)),
+        'profile_error':'; '.join(errors[:5]),'preflight_errors':errors,'quality_notices':list(dict.fromkeys(notices)),
         'reduction_material_reviews':[{'run_number':s.run_number, **s.material_comparison}
                                       for s in setups if s.material_comparison],
         'metadata_resolution':resolution,

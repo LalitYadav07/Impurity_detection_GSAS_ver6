@@ -4,6 +4,7 @@ import asyncio
 import copy
 from collections import Counter,OrderedDict
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -13,6 +14,34 @@ import tempfile
 import threading
 import uuid
 from fractions import Fraction
+
+
+def _model_number(value, label, minimum, maximum, *, integer=False, positive=False):
+    try:
+        if isinstance(value, bool):raise ValueError()
+        number = float(value)
+        if integer and not number.is_integer():raise ValueError()
+        if integer:number = int(number)
+        if not math.isfinite(number) or number < minimum or number > maximum or (positive and number <= minimum):
+            raise ValueError()
+    except (TypeError, ValueError, OverflowError):
+        interval = f'greater than {minimum} and at most {maximum}' if positive else f'from {minimum} to {maximum}'
+        raise ValueError(f'{label} must be a {"whole " if integer else "finite "}number {interval}. Review this field and try again.') from None
+    return number
+
+
+def _model_k(value):
+    parts = str(value or '').split(',')
+    if len(parts)!=3:
+        raise ValueError('The propagation vector k needs three comma-separated rational components, for example 0, 0, 1/2.')
+    result=[]
+    for index, part in enumerate(parts, 1):
+        try:
+            if len(part.strip())>64:raise ValueError()
+            result.append(str(Fraction(part.strip())))
+        except (ValueError, ZeroDivisionError):
+            raise ValueError(f'Propagation vector k component {index} is invalid. Enter a number or fraction such as 1/2; denominators cannot be zero.') from None
+    return result
 
 from gpx_recipe.jobs import scientific_environment
 from gpx_recipe.process import run_scientific
@@ -62,7 +91,7 @@ class SymmetryMixin(KSearchMixin):
         s=self.server.state
         defaults=dict(sx_campaign='',sx_campaigns=[],sx_source='',sx_source_options=[],sx_busy=False,sx_error='',sx_message='',sx_progress='',sx_execution_detail='',sx_groups=[],sx_group='',sx_members=[],sx_selected='',sx_search='',sx_status='all',
             sx_overview=plots.empty('Open a campaign to inspect its coverage'),sx_fit=plots.empty('Select an audited checkpoint'),sx_fit_title='',sx_expanded_title='',sx_source_notices=[],sx_source_display_notices=[],sx_source_notice_context='',sx_axis='d',sx_reset=0,sx_pins=[],sx_pin_options=[],sx_parameters=[],sx_parameter_note='',sx_parent_moments=[],sx_parent_moment_note='',sx_details=[],sx_fit_diagnostics=[],sx_moment_note='',sx_embedding_evidence=[],sx_embedding_summary='',sx_gsas_model='',sx_intensity_scale='linear',
-            sx_parent_axis='c',sx_parent='',sx_parents=[],sx_histogram='',sx_histograms=[],sx_k='',sx_sites=[],sx_site_options=[],sx_form_factors='',sx_lande='',sx_directions=['x','y','z'],sx_adequate=None,sx_max_moment='',sx_cycles=20,sx_slots=4,sx_moment_model='symmetry_allowed',sx_refine_scale=False,sx_refine_background=False,
+            sx_parent_axis='c',sx_parent='',sx_parents=[],sx_parent_info='',sx_parent_atoms=[],sx_histogram='',sx_histograms=[],sx_k='',sx_sites=[],sx_site_options=[],sx_form_factors='',sx_lande='',sx_directions=['x','y','z'],sx_adequate=None,sx_max_moment='',sx_cycles=20,sx_slots=4,sx_moment_model='symmetry_allowed',sx_refine_scale=False,sx_refine_background=False,
             sx_kind='magnetic',sx_magnetic_optimizer='profiled_quadratic',sx_optimizer_iterations=120,sx_mag_d_min=0.,sx_max_mode=.5,sx_start_mode=.1,sx_candidate_options=[],sx_candidates=[],sx_mode_options=[],sx_modes=[],sx_discovered=False,sx_discovery_scope='',sx_discovery_rows=[],
             sx_plan_ready=False,sx_approved=False,sx_plan_summary='',sx_plan_candidates=[],sx_setup=False,sx_expanded=False,sx_expanded_layout={},sx_has_context=False,sx_has_gpx=False,sx_has_receipt=False,sx_resumable=False,sx_native_reference='',
             sx_request='',sx_planning_summary='',sx_planning_notes=[],sx_planning_usage='',sx_planning_cost='',sx_has_setup_details=False,sx_sign_starts=True,sx_coverage=[],sx_group_limit=12,sx_result_scope='experiment',sx_start_source='',sx_start_sources=[],sx_results_current=False,sx_scope_progress='',sx_preparation_notice='',sx_recipe_message='')
@@ -168,7 +197,16 @@ class SymmetryMixin(KSearchMixin):
 
     def _symmetry_parent_changed(self,**_):
         d=self._symmetry_draft;s=self.server.state
-        if d:s.sx_site_options=[dict(title=a['label']+' ('+a['type']+')',value=a['label']) for p in d['context']['phases'] if p['name']==s.sx_parent for a in p['atoms']]
+        parent=next((p for p in (d or {}).get('context',{}).get('phases',[])
+                     if p.get('type')=='nuclear' and p.get('name')==s.sx_parent),None)
+        s.sx_site_options=[dict(title=a['label']+' ('+a['type']+')',value=a['label'])
+                           for a in (parent or {}).get('atoms',[])]
+        s.sx_parent_atoms=[dict(label=a.get('label',''),species=a.get('type',''),
+                                occupancy=a.get('occupancy')) for a in (parent or {}).get('atoms',[])]
+        links=(parent or {}).get('histograms') or []
+        s.sx_parent_info=(f"{parent['name']} · {parent.get('space_group','space group unavailable')}. "
+                          f"GPX histogram links (may include disabled links): {', '.join(links) if links else 'none recorded'}."
+                          if parent else '')
         if not getattr(self,'_symmetry_applying_intent',False):
             s.sx_sites=[];s.sx_form_factors='';s.sx_lande=''
 
@@ -178,7 +216,7 @@ class SymmetryMixin(KSearchMixin):
             event=getattr(self,'_model_preparations',{}).get(str(self._symmetry_draft['root']))
             if event:event.set()
         self._symmetry_draft=None
-        s=self.server.state;s.sx_has_context=False;s.sx_discovered=False;s.sx_planning_summary='';s.sx_planning_notes=[];s.sx_planning_usage='';s.sx_planning_cost=''
+        s=self.server.state;s.sx_has_context=False;s.sx_discovered=False;s.sx_planning_summary='';s.sx_planning_notes=[];s.sx_planning_usage='';s.sx_planning_cost='';s.sx_parent_info='';s.sx_parent_atoms=[]
         s.sx_discovery_scope='';s.sx_discovery_rows=[]
         s.sx_sites=[];s.sx_form_factors='';s.sx_lande=''
         self._symmetry_scan_choices()
@@ -201,7 +239,7 @@ class SymmetryMixin(KSearchMixin):
         s.sx_selectable_scans=[dict(value=v['id'],title=labels[v['id']]) for v,kind in candidates if matches(scope,v,kind)]
         allowed={v['value'] for v in s.sx_selectable_scans}
         selected=[v for v in getattr(s,'sx_selected_scans',[]) if v in allowed]
-        s.sx_selected_scans=selected or [source['id']]
+        s.sx_selected_scans=selected if s.sx_existing=='custom' else (selected or [source['id']])
 
     def _symmetry_setup_identity(self):
         s=self.server.state;d=getattr(self,'_symmetry_draft',None) or {}
@@ -824,8 +862,8 @@ class SymmetryMixin(KSearchMixin):
                 s.sx_discovered=False;s.sx_planning_summary='';s.sx_planning_notes=[]
                 s.sx_parents=[dict(title=p['name']+' · '+p['space_group'],value=p['name']) for p in context['phases'] if p['type']=='nuclear']
                 s.sx_histograms=[dict(title=h['name'],value=h['name']) for h in context['histograms']]
-                s.sx_parent=s.sx_parents[0]['value'] if s.sx_parents else '';s.sx_histogram=s.sx_histograms[0]['value'] if s.sx_histograms else ''
-                s.sx_site_options=[dict(title=p['name']+' / '+a['label']+' ('+a['type']+')',value=a['label']) for p in context['phases'] if p['name']==s.sx_parent for a in p['atoms']]
+                s.sx_parent=s.sx_parents[0]['value'] if len(s.sx_parents)==1 else '';s.sx_histogram=s.sx_histograms[0]['value'] if s.sx_histograms else ''
+                self._symmetry_parent_changed()
                 s.sx_has_context=True;s.sx_setup=True;s.sx_message='Parent setting, operations and instrument coordinates captured from this exact GPX.'
             except Exception as exc:s.sx_error=str(exc);s.sx_message='Parent inspection stopped; review the error above.'
             finally:self._finish_symmetry_preparation()
@@ -924,8 +962,7 @@ class SymmetryMixin(KSearchMixin):
                     getattr(s,'sx_magnetic_optimizer','gsas_hessian'),
                     getattr(s,'sx_optimizer_iterations',60))
                 if str(s.sx_k or '').strip():
-                    k=[str(Fraction(v.strip())) for v in s.sx_k.split(',')]
-                    if len(k)!=3:raise ValueError('Review three rational k components, or clear k to prepare a data-based survey')
+                    k=_model_k(s.sx_k)
                     declared['k']=k
                 result=await asyncio.to_thread(make_intent,request,d['context'],declared=declared)
                 if identity!=self._symmetry_setup_identity():raise ValueError('The source or request changed during planning; plan again')
@@ -1000,7 +1037,9 @@ class SymmetryMixin(KSearchMixin):
                 d=self._symmetry_draft
                 if not d or d['source_id']!=s.sx_start_source:raise ValueError('Inspect the selected source GPX first')
                 for key in ('catalog','discovery_identity','protocol','template','saved_magnetic_setup'):d.pop(key,None)
-                parent=next(p for p in d['context']['phases'] if p['name']==s.sx_parent);k=[str(Fraction(v.strip())) for v in s.sx_k.split(',')]
+                parent=next((p for p in d['context']['phases'] if p['name']==s.sx_parent and p['type']=='nuclear'),None)
+                if parent is None:raise ValueError('Choose a nuclear parent from the starting GPX before discovering candidates.')
+                k=_model_k(s.sx_k)
                 identity=self._discovery_identity();root=d['root']
                 loop=asyncio.get_running_loop()
                 def publish_progress(message):
@@ -1118,7 +1157,7 @@ class SymmetryMixin(KSearchMixin):
             form=self._model_form(payload)
             d=self._symmetry_draft
             if not d or d.get('discovery_identity')!=self._discovery_identity():raise ValueError('Discover candidates for the current parent and k first')
-            if not s.sx_adequate or float(s.sx_adequate)<=0:raise ValueError('Enter an experiment-specific adequate Rwp (%) before building the plan')
+            adequate=_model_number(s.sx_adequate,'Adequate Rwp (%)',0,100,positive=True)
             sites=[]
             if s.sx_kind=='magnetic':
                 sites=sites_from_inputs(s.sx_sites,s.sx_form_factors,s.sx_lande)
@@ -1126,13 +1165,13 @@ class SymmetryMixin(KSearchMixin):
             # New structural plans use one complete-coordinate workflow. The
             # old executor remains available only for sealed historical plans.
             maximum_mode,start_mode,cycles=.5,.1,12
-            if not prepared:cycles=int(s.sx_cycles)
-            settings=dict(acquisition_id=d['source_id'],kind=s.sx_kind,parent=s.sx_parent,histogram=s.sx_histogram,k=[str(Fraction(v.strip())) for v in s.sx_k.split(',')],candidates=list(s.sx_candidates),modes=list(s.sx_modes),sites=sites,directions=list(s.sx_directions),adequate_rwp=float(s.sx_adequate),maximum_moment=float(s.sx_max_moment) if s.sx_kind=='magnetic' else 10.,magnetic_d_min=float(s.sx_mag_d_min) if s.sx_kind=='magnetic' else 0.,maximum_mode=maximum_mode,start_mode=start_mode,cycles=cycles,relative_sign_starts=s.sx_sign_starts)
+            if not prepared:cycles=_model_number(s.sx_cycles,'Refinement cycles',1,100,integer=True)
+            settings=dict(acquisition_id=d['source_id'],kind=s.sx_kind,parent=s.sx_parent,histogram=s.sx_histogram,k=_model_k(s.sx_k),candidates=list(s.sx_candidates),modes=list(s.sx_modes),sites=sites,directions=list(s.sx_directions),adequate_rwp=adequate,maximum_moment=_model_number(s.sx_max_moment,'Maximum moment',0,20,positive=True) if s.sx_kind=='magnetic' else 10.,magnetic_d_min=_model_number(s.sx_mag_d_min,'Magnetic d minimum (Å)',0,10) if s.sx_kind=='magnetic' else 0.,maximum_mode=maximum_mode,start_mode=start_mode,cycles=cycles,relative_sign_starts=s.sx_sign_starts)
             if s.sx_kind=='magnetic':settings.update(moment_model=s.sx_moment_model,refine_histogram_scale=s.sx_refine_scale,refine_background=s.sx_refine_background)
             if prepared:
-                settings.update(structural_optimizer='prepared_nonlinear',structural_starts=int(s.sx_structural_starts),
-                    structural_seconds=float(s.sx_structural_seconds),structural_mode_radius=float(s.sx_structural_radius),
-                    structural_cell_radius=float(s.sx_structural_cells),structural_recovery_seconds=float(s.sx_structural_recovery))
+                settings.update(structural_optimizer='prepared_nonlinear',structural_starts=_model_number(s.sx_structural_starts,'Structural starts',2,16,integer=True),
+                    structural_seconds=_model_number(s.sx_structural_seconds,'Structural optimization time (s)',0,300,positive=True),structural_mode_radius=_model_number(s.sx_structural_radius,'Structural mode radius (Å)',0,.5,positive=True),
+                    structural_cell_radius=_model_number(s.sx_structural_cells,'Structural cell radius',0,.02,positive=True),structural_recovery_seconds=_model_number(s.sx_structural_recovery,'Structural recovery time (s)',0,120))
                 if s.sx_parent_reference:
                     if not d.get('reference_asset'):raise ValueError('Discover candidates using the selected parent reference first')
                     settings['structural_reference']=d['reference_asset']
@@ -1142,7 +1181,7 @@ class SymmetryMixin(KSearchMixin):
             p=build_plan(d['context'],d['catalog'],d['root'],settings);verify_inputs(p,d['root']);d.update(protocol=p,settings=settings)
             w=self._refinement_store()
             template=make_template(p,d['context'],d['source'],model_choices(w,s.rf_experiment),
-                origin=model_origin(d['source'],w),existing=s.sx_existing,future=bool(s.sx_follow_new),maximum_scans=int(s.sx_max_scans),selected_ids=list(s.sx_selected_scans))
+                origin=model_origin(d['source'],w),existing=s.sx_existing,future=bool(s.sx_follow_new),maximum_scans=_model_number(s.sx_max_scans,'Maximum scans',1,2000,integer=True),selected_ids=list(s.sx_selected_scans))
             d.update(template=template,form_signature=form);s.sx_plan_token=digest(template)
             d['scope_sources']={v['id']:v for v,_ in model_choices(w,s.rf_experiment)}
             d['scope_origins']={v['id']:kind for v,kind in model_choices(w,s.rf_experiment)}

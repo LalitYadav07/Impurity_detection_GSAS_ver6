@@ -49,6 +49,17 @@ def test_parallel_and_sequential_outcomes_match_including_ordered_errors(tmp_pat
     assert concurrent['profile_error'].index('NOM_2:')<concurrent['profile_error'].index('NOM_5:')<concurrent['profile_error'].index('NOM_9:')
 
 
+def test_full_preflight_error_list_is_retained_beyond_summary(tmp_path,monkeypatch):
+    args = inputs(tmp_path, monkeypatch, 12)
+    for run in range(1, 13):
+        path = tmp_path / f'NOM_{run}.gsa'
+        path.write_text(path.read_text().replace('1100 2 0.2', '1100 2 0'))
+    result = controller.preflight_nomad_experiment('IPTS-1', **args)
+    assert len(result['preflight_errors']) == 12
+    assert 'NOM_12:' in result['preflight_errors'][-1]
+    assert 'NOM_12:' not in result['profile_error']
+
+
 def test_shared_profile_is_parsed_once_per_invocation_without_cross_check_cache(tmp_path,monkeypatch):
     args=inputs(tmp_path,monkeypatch,64);calls=[];original=nomad._profile_blocks
     def parse(text):calls.append(1);return original(text)

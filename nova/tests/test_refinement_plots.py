@@ -23,6 +23,16 @@ def test_comparison_refuses_different_observed_data():
     with pytest.raises(ValueError,match='same measured'):fit_figure(view(),modified)
 
 
+def test_fit_colors_are_distinct_without_changing_line_styles_or_data():
+    fig,_ = fit_figure(view(), view(), axis='native')
+    original = next(trace for trace in fig.data if trace.name=='Starting model')
+    selected = next(trace for trace in fig.data if trace.name=='Selected refinement')
+    assert original.line.color != selected.line.color
+    assert original.line.dash == 'dash' and selected.line.dash == 'solid'
+    assert original.line.width == selected.line.width == 1.25
+    assert list(original.x) == list(selected.x) == [100., 200., 300.]
+
+
 def test_structural_checkpoint_has_accurate_starting_label_and_saved_child_symmetry():
     from radar_pd_nova.refinement_controller import refinement_rwp_summary
     before=view();after=view()

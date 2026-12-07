@@ -33,9 +33,13 @@ def work(action, source, directory, *, plan=None, approval=None, expected_source
               or p.name.startswith(('polished','verified_','stopped','preview.gpx'))]
     if previous:
         raise ValueError('This worker directory already contains scientific outputs; use a fresh attempt directory.')
-    source=Path(source).resolve(); before=hashlib.sha256(source.read_bytes()).hexdigest()
-    response=dict(schema='radar-refinement-worker/v1',action=action,source_sha256=before,status='running')
+    source=Path(source).resolve(); before=None
+    response=dict(schema='radar-refinement-worker/v1',action=action,source_sha256=None,status='running')
     try:
+        try:before=hashlib.sha256(source.read_bytes()).hexdigest()
+        except OSError as exc:
+            raise ValueError('The selected source GPX could not be read. Check that the original result is available, then refresh its published checkpoint.') from exc
+        response['source_sha256']=before
         if expected_source_sha256 and before!=expected_source_sha256:raise ValueError('The supplied dataset is not the approved source GPX revision')
         if action=='prepare':
             from .battery.transport import prepare_packet
@@ -114,10 +118,27 @@ def work(action, source, directory, *, plan=None, approval=None, expected_source
         # A partially refined project is retained as evidence, never published as a final result.
         partial=directory/'polished.gpx'
         if partial.exists():partial.replace(directory/'stopped.gpx')
-        receipt=directory/'polished.execution.json'
+        receipt=directory/('preview.execution.json' if action=='preview' else 'polished.execution.json')
         if receipt.exists():
             response['execution']=receipt.name
-            saved=json.loads(receipt.read_text());stages=[]
+            try:
+                saved=json.loads(receipt.read_text())
+                if not isinstance(saved,dict) or not isinstance(saved.get('stages',[]),list):raise ValueError('Invalid stage list')
+            except (OSError,UnicodeError,ValueError):
+                saved={}
+                response.setdefault('artifact_errors',[]).append(dict(stage=None,error='The saved stage receipt could not be read; no stage outputs were promoted.'))
+            stages=[]
+            response['stage_outcomes']=saved.get('stages',[])
+            response['rejected_stages']=saved.get('rejected_stages',[])
+            problem=next((row for row in reversed(response['stage_outcomes'])
+                          if row.get('status') in {'failed','rejected','skipped','needs_review'}),None)
+            response['diagnostic']={
+                'schema':'radar-diagnostic/v1', 'code':'refinement_stage_failed',
+                'severity':'error', 'operation':action,
+                'stage_id':problem.get('id') if problem else None,
+                'field':None, 'source':{'source_sha256':before},
+                'outcome':('rejected_rolled_back' if problem and problem.get('rollback')=='previous_checkpoint_restored' else 'failed'),
+                'actions':[], 'detail_ref':None}
             for stage in saved.get('stages',[]):
                 project=directory/('polished_'+stage['id']+'.gpx')
                 if stage.get('status')!='completed' or not project.exists():continue
@@ -134,7 +155,9 @@ def work(action, source, directory, *, plan=None, approval=None, expected_source
             try:
                 write_project_view(source,directory/'baseline.view.json');response['baseline_view']='baseline.view.json'
             except Exception:pass
-    if hashlib.sha256(source.read_bytes()).hexdigest()!=before:
+    try:after=hashlib.sha256(source.read_bytes()).hexdigest() if before is not None else None
+    except OSError:after=None
+    if before is not None and after!=before:
         response.update(status='failed',error='The original RADAR-PD GPX changed during processing')
         for path in directory.glob('verified_*.gpx'):path.replace(path.with_name('untrusted_'+path.name))
         response['stages']=[]

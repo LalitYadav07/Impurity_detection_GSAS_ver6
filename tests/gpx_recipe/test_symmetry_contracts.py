@@ -102,3 +102,26 @@ def test_candidate_specific_starts_do_not_create_cross_candidate_trials(tmp_path
     assert [(c['id'],s['id']) for c,s in iter_trials(p)]==[('mag:fixture','a'),('mag:second','b')]
     p['k']=[['0','0','0'],['0','0','1/2']]
     with pytest.raises(ValueError):validate_protocol(p)
+
+
+def test_trial_budget_reports_actual_candidate_start_combinations(tmp_path):
+    p = make_protocol(tmp_path / 'input')
+    p['candidates'].append(dict(p['candidates'][0], id='mag:second'))
+    p['seeds'] = [dict(p['seeds'][0], id='a'), dict(p['seeds'][0], id='b')]
+    p['policy']['maximum_trials'] = 4
+    validate_protocol(p)
+    p['policy']['maximum_trials'] = 3
+    with pytest.raises(ValueError, match=r'4 candidate/start combinations per scan.*limit is 3'):
+        validate_protocol(p)
+
+
+def test_trial_budget_counts_candidate_scoped_starts(tmp_path):
+    p = make_protocol(tmp_path / 'input')
+    p['candidates'].append(dict(p['candidates'][0], id='mag:second'))
+    p['seeds'] = [dict(p['seeds'][0], id='a', candidate_ids=['mag:fixture']),
+                  dict(p['seeds'][0], id='b', candidate_ids=['mag:second'])]
+    p['policy']['maximum_trials'] = 2
+    validate_protocol(p)
+    p['policy']['maximum_trials'] = 1
+    with pytest.raises(ValueError, match=r'2 candidate/start combinations per scan.*limit is 1'):
+        validate_protocol(p)

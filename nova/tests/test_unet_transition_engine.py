@@ -124,6 +124,35 @@ def test_physical_order_and_wider_reference_recompute_the_actual_pairs():
     assert next(row for row in first_report["records"] if row["run_id"] == "scan-5")["previous"] == "scan-1"
 
 
+def test_explicit_pair_preserves_direction_scope_and_series_history():
+    base, _ = curves()
+    rows = [{'run_id': f'scan-{i}', 'run_number': i} for i in range(3)]
+    items = {row['run_id']: observation(replace(
+        base, intensity=base.intensity + i, observation_id=row['run_id']))
+        for i, row in enumerate(rows)}
+    calls = []
+    def predict(before, after):
+        calls.append((before.pattern.observation_id, after.pattern.observation_id))
+        return {'status': 'valid', 'attention': 'no', 'events': [], 'reasons': []}
+    engine = UnetTransitionEngine(loader=lambda scan: items[scan['run_id']],
+        predictor=SimpleNamespace(metadata={'checkpoint_sha256': 'test'}, predict_pair=predict))
+    report = engine.evaluate(rows)
+    history = [(row['run_id'], row['previous']) for row in report['records']]
+    result = engine.compare_pair(rows[2], rows[0])
+    assert (result['previous'], result['run_id']) == ('scan-2', 'scan-0')
+    engine.compare_pair(rows[2], rows[0])
+    engine.compare_pair(rows[0], rows[2])
+    assert calls.count(('scan-2', 'scan-0')) == 1
+    assert ('scan-0', 'scan-2') in calls
+    assert [(row['run_id'], row['previous']) for row in report['records']] == history
+    with pytest.raises(ValueError, match='two different scans'):
+        engine.compare_pair(rows[0], rows[0])
+    different = replace(base, scope=replace(base.scope, bank='other'), observation_id='other')
+    items['other'] = observation(different)
+    with pytest.raises(ValueError, match='same sample, bank and reduction'):
+        engine.compare_pair(rows[0], {'run_id': 'other'})
+
+
 def test_long_history_does_not_retain_every_native_pattern_or_tile_receipt():
     base, _ = curves()
     living = []

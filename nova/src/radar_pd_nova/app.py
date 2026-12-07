@@ -116,7 +116,7 @@ from .results import (
     read_table,
     run_status_badge,
 )
-from .uploads import NamedFileUpload, build_cif_source_archive
+from .uploads import CifSourceArchiveError, NamedFileUpload, build_cif_source_archive
 
 
 _EASTERN_TIME = tzstr("EST5EDT,M3.2.0/2,M11.1.0/2")
@@ -876,6 +876,8 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
         state.powgen_preflight_ready = False
         state.powgen_preflight_message = "Check the experiment before starting monitoring."
         state.powgen_preflight_details = []
+        state.powgen_preflight_errors = []
+        state.powgen_preflight_error_page = 1
         state.powgen_poll_seconds = 15
         state.result_tab = "overview"
         state.mode_options = [
@@ -1932,7 +1934,7 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
                     label="Reduction data folder", v_model=("powgen_source_subfolder",),
                     items=("powgen_source_options",), item_title="title", item_value="value",
                     density="compact", variant="outlined", disabled=("powgen_monitoring || powgen_sample_loading",),
-                    hint=("live_beamline === 'HB2A' ? 'Use individual reduced patterns from this IPTS. Summed scan ranges stay separate.' : live_beamline === 'PG3' ? 'Refresh sample IDs to find archived cycle folders. Choose one folder to avoid mixing reprocessed copies of a run.' : 'Refresh sample IDs to find individual Bragg export folders. Choose one reduction folder before selecting samples.'",),
+                    hint=("live_beamline === 'HB2A' ? 'Use individual reduced patterns from this IPTS. Summed scan ranges stay separate.' : live_beamline === 'PG3' ? 'Refresh sample IDs to see folder paths and candidate files. Choose one folder; reprocessed copies are not combined.' : 'Refresh sample IDs to see folder paths and candidate files. Choose one reduction folder. A candidate filename does not prove profile compatibility.'",),
                     persistent_hint=True,
                 )
                 vuetify.VSelect(v_show="live_beamline === 'HB2A'",label='Reduced-product normalization',v_model=('hb2a_normalization',),
@@ -2172,6 +2174,13 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
                     ):
                         html.Span("{{ item.label }}", classes="radar-preflight-label")
                         html.Span("{{ item.value }}", classes="radar-preflight-value")
+                with html.Details(v_if="powgen_preflight_errors.length", classes="radar-soft-panel mb-2"):
+                    html.Summary("All input-check issues ({{ powgen_preflight_errors.length }})")
+                    with html.Ul():
+                        html.Li("{{ issue }}", v_for="(issue, index) in powgen_preflight_errors.slice((powgen_preflight_error_page - 1) * 50, powgen_preflight_error_page * 50)", key="index")
+                    vuetify.VPagination(v_if="powgen_preflight_errors.length > 50",
+                                        v_model=("powgen_preflight_error_page",),
+                                        length=("Math.ceil(powgen_preflight_errors.length / 50)",), density="compact")
                 vuetify.VAlert(
                     v_show="powgen_metadata_notices.length > 0",
                     text=("powgen_metadata_notices.join('; ')",),
@@ -3561,7 +3570,7 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
                 )
                 vuetify.VBtn("Back to monitor", click="workspace_view = 'monitor'", prepend_icon="mdi-arrow-left", variant="text", size="small")
         vuetify.VAlert(
-            v_if="gsasii_session_status === 'starting' || gsasii_session_status === 'error'",
+            v_if="gsasii_session_status === 'starting' || gsasii_session_status === 'error' || gsasii_session_status === 'ready'",
             text=("gsasii_status_message",),
             type=("gsasii_session_status === 'error' ? 'error' : 'info'",),
             variant="tonal",
@@ -3771,7 +3780,7 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
                 vuetify.VIcon(icon="mdi-open-in-new", size="small", classes="mr-1")
                 html.Span("Open GSAS-II")
         vuetify.VAlert(
-            v_if="gsasii_session_status === 'starting' || gsasii_session_status === 'error'",
+            v_if="gsasii_session_status === 'starting' || gsasii_session_status === 'error' || gsasii_session_status === 'ready'",
             text=("gsasii_status_message",),
             type=("gsasii_session_status === 'error' ? 'error' : 'info'",),
             variant="tonal",
@@ -4520,6 +4529,8 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
         state.powgen_preflight_status = "idle"
         state.powgen_preflight_message = "Check the experiment after changing its configuration."
         state.powgen_preflight_details = []
+        state.powgen_preflight_errors = []
+        state.powgen_preflight_error_page = 1
         state.flush()
 
     def _set_history_configuration_preview(
@@ -5661,6 +5672,8 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
         state.powgen_preflight_ready = False
         state.powgen_preflight_status = "idle"
         state.powgen_preflight_details = []
+        state.powgen_preflight_errors = []
+        state.powgen_preflight_error_page = 1
         state.powgen_preflight_checked = "Not checked"
         state.powgen_metadata_resolution = []
         state.powgen_metadata_notices = []
@@ -6085,6 +6098,8 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
         state.powgen_preflight_checked = "Checking now"
         state.powgen_preflight_message = f"Checking the read-only {self._live_adapter().name} source and instrument profile..."
         state.powgen_preflight_details = []
+        state.powgen_preflight_errors = []
+        state.powgen_preflight_error_page = 1
         state.powgen_profile_error = ""
         state.flush()
         try:
@@ -6239,6 +6254,8 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
             state.powgen_ipts = ipts
             state.powgen_source_directory = str(result.get("source_directory") or "")
             state.powgen_profile_error = str(result.get("profile_error") or "")
+            state.powgen_preflight_errors = list(result.get("preflight_errors") or [])
+            state.powgen_preflight_error_page = 1
             state.powgen_instrument_label = str(
                 result.get("profile_filename")
                 or instrument_profile_name
@@ -9059,6 +9076,10 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
                 self.server.state.gsasii_status_message = (
                     action.message or "Waiting for NDIP to allocate the GSAS-II desktop."
                 )
+                if entrypoint_announced and action.status not in terminal and not action.outputs.get('launch_url'):
+                    self.server.state.gsasii_session_status = 'starting'
+                    self.server.state.gsasii_launch_url = ''
+                    entrypoint_announced = False
             self._register_utility(action)
             if action.outputs.get("launch_url") and not entrypoint_announced:
                 entrypoint_announced = True
@@ -9073,7 +9094,7 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
             if action.status == RunStatus.ERROR:
                 state.error_message = action.message or "The GSAS-II session failed to start."
             else:
-                state.notice = "GSAS-II session stopped; the last stable project snapshot remains in Galaxy History."
+                state.notice = "GSAS-II session stopped. Check Galaxy History for saved project outputs; unsaved changes may be unavailable."
             state.flush()
 
     async def _utility_ready(self, action: UtilityActionRecord) -> None:
@@ -9171,8 +9192,8 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
         elif action.tool_id == GSASII_INTERACTIVE_TOOL_ID:
             state.gsasii_launch_url = ""
             state.gsasii_session_status = "closed"
-            state.gsasii_status_message = "GSAS-II session closed; the saved project is available in Galaxy History."
-            state.notice = "GSAS-II session closed; the saved project is available in Galaxy History."
+            state.gsasii_status_message = "GSAS-II session closed. Check Galaxy History for saved project outputs; unsaved changes may be unavailable."
+            state.notice = state.gsasii_status_message
         elif action.tool_id == COMPARE_SERIES_TOOL_ID:
             state.notice = "Series comparison completed; open its report from Companion-tool activity."
         elif action.tool_id == RESULT_EXPLORER_TOOL_ID:
@@ -9299,6 +9320,8 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
         cif_ids = [str(item) for item in state.library_builder_cif_ids or []]
         local_paths = [str(item) for item in state.library_builder_local_paths or []]
         if not cif_ids and not local_paths:
+            state.library_builder_message = 'Select at least one CIF file or ZIP archive before building the candidate library.'
+            state.flush()
             return
 
         library_name = re.sub(r"[^A-Za-z0-9_. -]+", "_", str(state.library_builder_name or "")).strip(" ._")
@@ -9398,6 +9421,16 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
                 state.library_builder_active = False
                 if self._record_library_build_failure(state, f"Could not prepare the CIF inputs: {exc}",
                         dict(workflow=context, signature=build_signature, source_signature=source_signature, generation=generation)):
+                    if isinstance(exc, CifSourceArchiveError) and exc.failures:
+                        outcome=library_build_outcome({},0,dict(requested_count=len(exc.failures),
+                            skipped_count=len(exc.failures),failure_rows=exc.failures))
+                        state.library_builder_requested_count=outcome['requested_count']
+                        state.library_builder_skipped_count=outcome['skipped_count']
+                        state.library_builder_failure_rows=outcome['failure_rows']
+                        state.library_builder_duplicate_count=outcome['duplicate_count']
+                        state.library_builder_duplicate_rows=outcome['duplicate_rows']
+                        state.library_builder_error={**state.library_builder_error,
+                            'summary':'None of the selected CIFs could be used. Review the source-by-source reasons below before building again.'}
                     state.error_message = state.library_builder_error['summary']
                 else:
                     state.library_builder_status = "idle"
@@ -9532,7 +9565,9 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
             if cache is None:
                 cache = {}
                 self._published_checkpoint_ids = cache
-            cache_key = (record.uid, selected)
+            from .refinement_sources import file_sha
+            local_sha = await asyncio.to_thread(file_sha, local_path)
+            cache_key = (record.uid, selected, local_sha)
             dataset_id = cache.get(cache_key)
             if not dataset_id:
                 dataset_id = await asyncio.to_thread(
@@ -9540,51 +9575,39 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
                     local_path,
                     label=f"GSAS-II checkpoint {record.name}",
                 )
+                if await asyncio.to_thread(file_sha, local_path) != local_sha:
+                    raise ValueError('The selected local GPX changed during upload. Refresh and select it again; no GSAS-II session was started.')
                 cache[cache_key] = dataset_id
             return {"id": dataset_id, "name": local_path.name}
         try:
             elements = await asyncio.to_thread(self.service.collection_elements, collection_id)
-        except Exception:
-            # The hosted GSAS-II tool can consume the complete HDCA directly,
-            # so a transient element-inspection failure must not block launch.
-            elements = []
-        def aliases(value: Any) -> set[str]:
-            stem = Path(str(value or "")).stem.casefold()
-            key = re.sub(r"[^a-z0-9]+", "", stem)
-            if not key:
-                return set()
-            values = {key}
-            if "seqfinalmainpolished" in key or "02mainphaseanchor" in key:
-                values.update({"seqfinalmainpolished", "02mainphaseanchor"})
-            pass_match = re.search(r"seqpass(\d+)keptpolished", key)
-            accepted_match = re.search(r"acceptedmodelafterpass(\d+)", key)
-            pass_number = pass_match or accepted_match
-            if pass_number:
-                number = pass_number.group(1)
-                values.update({f"seqpass{number}keptpolished", f"acceptedmodelafterpass{number}"})
-            if "patternproject" in key or "01importedpatternandmainphase" in key:
-                values.update({"patternproject", "01importedpatternandmainphase"})
-            return values
-
-        target_aliases: set[str] = set()
-        for value in (
-            selected,
-            checkpoint.get("path"),
-            checkpoint.get("name"),
-            checkpoint.get("galaxy_element_name"),
-        ):
-            target_aliases.update(aliases(value))
-        match = next(
-            (
-                item
-                for item in elements
-                if aliases(item.get("name")) & target_aliases
-            ),
-            None,
-        )
-        if match is None and len(elements) == 1:
-            match = elements[0]
-        return match
+        except Exception as exc:
+            raise RuntimeError('Could not inspect the published checkpoint collection. Refresh the results and try again; no GSAS-II session was started.') from exc
+        expected_name = str(checkpoint.get('galaxy_element_name') or '').strip()
+        if not expected_name and checkpoint.get('path'):
+            expected_name = Path(str(checkpoint['path'])).stem
+        expected = Path(expected_name).stem.casefold() if expected_name else ''
+        matches = [item for item in elements if expected
+                   and Path(str(item.get('name') or '')).stem.casefold() == expected]
+        if len(matches) > 1:
+            raise ValueError('Several published GPX elements match this checkpoint. Refresh and choose an unambiguous checkpoint; no GSAS-II session was started.')
+        if not matches:
+            return None
+        from .refinement_sources import file_sha
+        expected_sha = str(checkpoint.get('published_sha256') or '').lower()
+        local_path = Path(str(checkpoint.get('path') or ''))
+        if (not re.fullmatch(r'[a-f0-9]{64}', expected_sha) and local_path.is_file()
+                and local_path.stem.casefold() == expected):
+            expected_sha = await asyncio.to_thread(file_sha, local_path)
+        if not re.fullmatch(r'[a-f0-9]{64}', expected_sha):
+            raise ValueError('The selected published checkpoint has no recorded SHA-256 or matching local copy. Restore its result archive and select the checkpoint again; no GSAS-II session was started.')
+        with tempfile.TemporaryDirectory(prefix='radar-checkpoint-verify-') as directory:
+            downloaded = Path(directory) / 'selected.gpx'
+            await asyncio.to_thread(self.service._download_dataset, str(matches[0]['id']), downloaded,
+                                    maximum_bytes=512*1024*1024)
+            if await asyncio.to_thread(file_sha, downloaded) != expected_sha:
+                raise ValueError('The published GPX content does not match the selected checkpoint SHA-256. Refresh or restore the exact result; no GSAS-II session was started.')
+        return matches[0]
 
     def open_selected_checkpoint_in_gsasii(self, **_: Any) -> None:
         state = self.server.state
@@ -9606,15 +9629,36 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
             "Submitting the selected checkpoint and waiting for NDIP to allocate the GSAS-II desktop."
         )
         state.flush()
+        owner = object()
+        self._gsasii_checkpoint_launch_owner = owner
+
+        def current_selection() -> bool:
+            return (getattr(self, '_gsasii_checkpoint_launch_owner', None) is owner
+                    and state.selected_run_uid == record.uid
+                    and str(state.selected_checkpoint or '') == selected
+                    and state.gsasii_session_status == 'starting')
+
+        def release_stale_selection() -> None:
+            if (getattr(self, '_gsasii_checkpoint_launch_owner', None) is owner
+                    and state.gsasii_session_status == 'starting'):
+                state.gsasii_session_status = ''
+                state.gsasii_status_message = 'The checkpoint selection changed. Choose the current checkpoint again; no GSAS-II session was started.'
+                state.notice = state.gsasii_status_message
+                state.flush()
 
         async def launch() -> None:
             try:
                 match = await self._selected_checkpoint_element(record, selected, checkpoint_rows)
             except Exception as exc:
+                if not current_selection():
+                    release_stale_selection();return
                 state.gsasii_session_status = "error"
                 state.gsasii_status_message = f"Could not publish the selected GPX checkpoint to Galaxy: {exc}"
                 state.error_message = state.gsasii_status_message
                 state.flush()
+                return
+            if not current_selection():
+                release_stale_selection()
                 return
             collection_id = record.output_dataset_ids.get("gpx_projects")
             if match is not None:
@@ -9624,16 +9668,14 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
                     "project_source|gpx_project": {"dataset_id": match["id"]},
                 }
             elif collection_id:
-                launch_name = f"preferred checkpoint from {record.name}"
-                launch_inputs = {
-                    "project_source|source_kind": "collection",
-                    "project_source|gpx_projects": {"collection_id": collection_id},
-                }
-                state.notice = (
-                    "Galaxy renamed the selected checkpoint. GSAS-II will open the preferred accepted "
-                    "checkpoint from this run's published GPX collection."
+                state.gsasii_session_status = "error"
+                state.gsasii_status_message = (
+                    "The selected checkpoint could not be matched to a published GPX. "
+                    "Refresh the results and choose the checkpoint again; no GSAS-II session was started."
                 )
-                state.error_message = ""
+                state.error_message = state.gsasii_status_message
+                state.flush()
+                return
             else:
                 state.gsasii_session_status = "error"
                 state.gsasii_status_message = (

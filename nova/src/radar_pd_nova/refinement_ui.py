@@ -103,7 +103,7 @@ def refinement_dashboard(app):
             with html.Div(classes='rf-card'):
                 html.Div('1 · Choose projects',classes='rf-subtitle');html.H3('Execution scope')
                 with html.Div(classes='rf-fields'):
-                    select('Apply recipe to','rf_scope',"[{title:'All available run results',value:'all'},{title:'Selected samples',value:'samples'},{title:'Selected saved results',value:'scans'}]",update_modelValue=app.refinement_policy_edited)
+                    select('Apply recipe to','rf_scope',"[{title:'Selected saved results',value:'scans'},{title:'Selected samples',value:'samples'},{title:'All available run results',value:'all'}]",update_modelValue=app.refinement_policy_edited)
                     select('Samples','rf_samples','rf_sample_options',v_if="rf_scope === 'samples'",multiple=True,chips=True,closable_chips=True,update_modelValue=app.refinement_policy_edited)
                     v.VAutocomplete(label='Scans',v_model=('rf_scans',),items=('rf_scan_options',),v_if="rf_scope === 'scans'",multiple=True,chips=True,closable_chips=True,density='compact',variant='outlined',hide_details=True,update_modelValue=app.refinement_policy_edited)
                     select('Banks · empty means all','rf_banks','rf_bank_options',multiple=True,chips=True,closable_chips=True,clearable=True,update_modelValue=app.refinement_policy_edited)
@@ -113,11 +113,15 @@ def refinement_dashboard(app):
                        v_if="rf_scope === 'scans'", classes='rf-help')
                 html.P("{{ rf_transport === 'Local scientific worker' ? 'Local jobs run in this development session.' : 'Enrollment follows this NOVA session. Submitted Galaxy jobs continue independently.' }}",classes='rf-notice')
                 html.P('{{ rf_scope_summary }}',classes='rf-notice')
+                with html.Details(v_if='rf_scope_rows.length',classes='rf-context-details'):
+                    html.Summary('Review selected results ({{ rf_scope_rows.length }})')
+                    html.P('{{ item.label }} · Bank {{ item.bank }} · GPX SHA-256: {{ item.checksum }}',v_for='item in rf_scope_rows',key='item.id')
                 html.Hr(style='border:0;border-top:1px solid #e0e9e2;margin:20px 0')
                 html.Div('2 · Describe the refinement',classes='rf-subtitle')
                 select('If a stage fails scientific checks','rf_failure_policy',"[{title:'Restore previous checkpoint and continue independent stages',value:'continue_independent'},{title:'Stop the recipe',value:'stop'}]",v_show="rf_setup_mode === 'expert'",update_modelValue=app.refinement_failure_policy_edited)
                 html.P('The recipe request can set this behavior; changing this control overrides that choice. Rejected values are discarded, dependent stages are skipped, and recovered outputs retain the warnings.',v_show="rf_setup_mode === 'expert'",classes='rf-help')
                 select('Representative GPX','rf_source','rf_sources',id='radar-rf-source',update_modelValue=app.refinement_policy_edited)
+                html.P('The representative supplies the starting model for planning. Only the selected scans are queued. Recipes bound to one exact GPX can run only on that GPX.',classes='rf-help')
                 with html.Div(v_if='!!rf_source',classes='rf-source mt-3'):
                     with html.Div(v_for='item in rf_source_details',key='item.label'):
                         html.B('{{ item.label }}: ');html.Span('{{ item.value }}')
@@ -129,11 +133,16 @@ def refinement_dashboard(app):
                     with v.VDataTable(items=('rf_context_atoms',),search=('rf_context_search',),headers=("[{title:'Atom',key:'atom',width:'18%'},{title:'Element',key:'element',width:'18%'},{title:'ADP',key:'adp',width:'14%'},{title:'Position freedoms',key:'position_dof',width:'24%'},{title:'Phase',key:'phase',width:'26%'}]",),items_per_page=5,density='compact',classes='rf-atom-table'):
                         with html.Template(raw_attrs=['v-slot:item.phase="{ item }"']):
                             html.Span('{{ item.phase }}',title=('item.phase',),classes='rf-atom-phase')
+                with html.Details(v_if='rf_context_profile_rows.length',classes='mt-2'):
+                    html.Summary('Inspect instrument parameters and recipe support')
+                    html.P('These values come from the selected GPX. A present value is not evidence of an independently calibrated profile. Position calibration and unlisted native parameter families remain fixed.',classes='rf-notice')
+                    with html.Div(v_for='item in rf_context_profile_rows',key='item.id',classes='rf-source'):
+                        html.B('{{ item.histogram }} · {{ item.parameter }}');html.Span(' = {{ item.value }} · {{ item.status }}')
                 guided_setup(app)
                 v.VTextarea(v_show="rf_setup_mode === 'expert'",id='radar-rf-request',label='Refinement request',v_model=('rf_request',),placeholder='Name the phases and exact atom labels. Refine background and scales, then cells and only symmetry-allowed positions. Keep occupancies fixed; release one Uiso site at a time if needed.',rows=7,auto_grow=True,variant='outlined',hide_details=True,classes='mt-4',update_modelValue=app.refinement_policy_edited)
                 with html.Details(v_show="rf_setup_mode === 'expert'",classes='rf-notice mt-2'):
-                    html.Summary('If releasing TOF X/Y/Z width terms')
-                    html.P('Instrument X/Y/Z terms can absorb sample broadening that is part of a physical transition. Keep the instrument profile fixed unless standards support releasing them, and compare the before/after peak widths and residuals.')
+                    html.Summary('If releasing TOF instrument width terms')
+                    html.P('Gaussian sig-0, sig-1, sig-2 and sig-q and Lorentzian X/Y/Z describe different parts of the profile. Instrument terms can absorb sample broadening; keep them fixed unless standards support releasing them. The native profile has no sig-3 key: identify the intended exact key or formula before using a request for σ3.')
                 v.VBtn('Load staged atom + Uiso example',v_show="rf_setup_mode === 'expert'",click=app.load_atomic_refinement_example,variant='text',size='small',prepend_icon='mdi-text-box-outline',classes='mt-2')
                 html.P('Specify stages, phase names, atoms, constraints and anything that must remain fixed. Revisions replace approval and pause future enrollment.',v_show="rf_setup_mode === 'expert'",classes='rf-notice')
                 v.VBtn("{{ rf_cards.length ? 'Revise recipe' : 'Generate recipe' }}",v_show="rf_setup_mode === 'expert'",id='radar-rf-generate',click=(app.generate_refinement_recipe,'[{experiment: rf_experiment, source: rf_source, request: rf_request}]'),disabled=('rf_busy || rf_guided_busy || !rf_source || !rf_request.trim()',),loading=('rf_busy',),color='#15543c',variant='flat',block=True,prepend_icon='mdi-auto-fix',classes='mt-4')
@@ -154,10 +163,14 @@ def refinement_dashboard(app):
                 html.P('{{ rf_preparation_progress }}',v_if='!!rf_preparation_progress',classes='rf-notice',role='status')
                 html.P('Recipe preparation is separate from polishing. This draft needs approval before it can start polishing jobs.',
                     v_if='!!rf_preparation_progress && (rf_busy || rf_guided_busy)',classes='rf-muted')
-                with html.Div(v_if='!rf_cards.length && !rf_busy && !rf_questions.length',classes='rf-empty mt-4'):
+                with html.Div(v_if='!rf_cards.length && !rf_busy && !rf_questions.length && !rf_unsupported.length',classes='rf-empty mt-4'):
                     html.H3('Your staged plan will appear here')
                     html.P('Inspect the exact parameters released at each stage before any scan is polished.')
                 v.VAlert(v_for='question in rf_questions',key='question',text=('question',),type='warning',variant='tonal',density='compact',classes='mt-3')
+                with v.VAlert(v_if='rf_unsupported.length',type='warning',variant='tonal',density='compact',classes='mt-3'):
+                    html.Strong('Requested operations are not supported by this recipe')
+                    with html.Ul():html.Li('{{ item }}',v_for='item in rf_unsupported',key='item')
+                    html.P('Revise the request or use a supported workflow. No refinement was submitted.')
                 with html.Div(v_if='rf_questions.length',id='radar-rf-questions',classes='rf-source mt-3'):
                     v.VTextarea(label='Answer the questions above',v_model=('rf_question_answer',),rows=3,variant='outlined',disabled=('rf_busy',))
                     v.VBtn('Use answer and revise recipe',click=(app.answer_recipe_questions,'[rf_question_answer]'),disabled=('rf_busy || !rf_question_answer.trim()',),variant='outlined',size='small')
@@ -232,7 +245,8 @@ def refinement_dashboard(app):
                     with html.Div():
                         html.H3('{{ rf_selected_title || "Select a scan" }}');html.P('{{ rf_selected_message }}',classes='rf-muted')
                         html.P('{{ rf_exposure_notice }}',v_if='!!rf_exposure_notice',classes='rf-muted')
-                    v.VBtn('Retry transport',v_if="rf_jobs.some(j => j.id === rf_selected_job && ['failed','interrupted'].includes(j.status))",click=app.retry_refinement_job,variant='outlined',size='small')
+                    v.VBtn('Retry transport',v_if="rf_jobs.some(j => j.id === rf_selected_job && !j.terminal_galaxy_failure && ['failed','interrupted'].includes(j.status))",click=app.retry_refinement_job,variant='outlined',size='small')
+                    v.VBtn('Recover saved output',v_if='rf_recovery_available',click=app.recover_refinement_output,disabled=('rf_recovering',),loading=('rf_recovering',),variant='outlined',size='small')
                 with v.VTabs(v_model=('rf_result_tab',),color='#15543c',classes='rf-tabs'):
                     v.VTab('Fit',value='fit');v.VTab('Trends',value='trends');v.VTab('Parameters',value='parameters')
                 with html.Div(v_if="rf_has_output && rf_result_tab !== 'trends'"):
@@ -286,7 +300,7 @@ def refinement_dashboard(app):
                         v_if="gsasii_session_status === 'ready' && !!gsasii_launch_url",variant='flat',size='small')
                 html.P("Download name: {{ (rf_downloads.find(item => item.value === rf_download) || {}).filename || rf_download }}",
                     v_if='rf_downloads.length',classes='rf-notice',style='overflow-wrap:anywhere')
-                html.P('{{ gsasii_status_message }}',v_if="gsasii_session_status === 'starting' || gsasii_session_status === 'error'",classes='rf-notice',raw_attrs=['aria-live="polite"'])
+                html.P('{{ gsasii_status_message }}',v_if="gsasii_session_status === 'starting' || gsasii_session_status === 'error' || gsasii_session_status === 'ready'",classes='rf-notice',raw_attrs=['aria-live="polite"'])
                 html.P('The open desktop keeps its original project. Save and close it before opening a different GPX.',
                     v_if="gsasii_session_status === 'ready'",classes='rf-notice')
                 html.P('{{ rf_output_provenance }}',v_if='!!rf_output_provenance',classes='rf-notice')

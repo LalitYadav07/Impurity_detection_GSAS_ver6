@@ -44,7 +44,6 @@ def make_template(protocol,context,reference,candidates,*,origin,existing='selec
         if not isinstance(selected_ids,list) or not selected_ids or len(selected_ids)!=len(set(selected_ids)):
             raise ValueError('Select at least one unique scan')
         if set(selected_ids)-set(seen):raise ValueError('Selected scans must match the starting sample, bank and recipe checkpoint')
-        if reference['id'] not in selected_ids:raise ValueError('Include the starting scan, or choose a selected scan as the starting GPX')
         template['existing_ids']=list(selected_ids)
     else:template['existing_ids']=template['seen_ids'] if existing=='sample' else [reference['id']]
     return validate_template(template)

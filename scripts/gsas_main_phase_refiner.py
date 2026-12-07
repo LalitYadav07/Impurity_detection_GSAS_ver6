@@ -1050,15 +1050,36 @@ class GSASMainPhaseRefiner:
             else:
                 self._clear_fixed_background_points()
 
+            actual = self.histogram.getHistEntryValue(['Background'])
+            if (not isinstance(actual, list) or len(actual) < 2
+                    or not isinstance(actual[0], list) or len(actual[0]) < 3
+                    or not isinstance(actual[1], dict)
+                    or actual[0][0] != resolved_type or actual[0][2] != resolved_terms):
+                raise ValueError('GSAS-II did not retain the requested background function and term count')
+            points = actual[1].get('FixedPoints', [])
+            if mode == 'auto_fixed_points':
+                if len(points) != len(fixed_points) or not np.allclose(points, fixed_points):
+                    raise ValueError('GSAS-II did not retain the requested background support points')
+            elif len(points):
+                raise ValueError('Existing background support points could not be cleared')
+
         except Exception as e:
-            logger.warning(f"Warning: Could not configure background: {e}")
+            histogram = getattr(self.histogram, 'name', 'selected histogram')
+            raise RuntimeError(
+                f"Could not configure background for {histogram} "
+                f"(mode={mode}, function={resolved_type}, terms={resolved_terms}): {e}"
+            ) from e
 
     def _enable_background_refinement(self):
         """Enable background refinement."""
         try:
             self.histogram.set_refinements({'Background': {'refine': True}})
+            actual = self.histogram.getHistEntryValue(['Background'])
+            if not isinstance(actual, list) or not actual or not actual[0][1]:
+                raise ValueError('GSAS-II did not enable the background refinement flag')
         except Exception as e:
-            logger.warning(f"Warning: Could not enable background refinement: {e}")
+            histogram = getattr(self.histogram, 'name', 'selected histogram')
+            raise RuntimeError(f"Could not enable background refinement for {histogram}: {e}") from e
 
     def _disable_background_refinement(self):
         """Disable background refinement."""
@@ -1589,8 +1610,8 @@ def compute_gsas_ycalc_pearson(project_manager) -> float:
                            + str(getattr(refiner, 'initial_state_error', '')))
     try:
         hist.set_refinements({'Background': {'type': 'chebyschev-1', 'refine': False, 'no. coeffs': 12, 'coeffs': [0.0]*12}})
-    except Exception:
-        pass
+    except Exception as exc:
+        raise RuntimeError(f"Could not prepare the screening background: {exc}") from exc
     try:
         phase.set_HAP_refinements({'Use': True, 'Scale': False}, histograms=[hist])
         phase.HAPvalue('Scale', 1.0, targethistlist=[hist])
@@ -1789,8 +1810,8 @@ def compute_gsas_pearson_for_cif(
             GSASMainPhaseRefiner(pm)._configure_background(background_config=background_config)
         else:
             hist.set_refinements({'Background': {'type': 'chebyschev-1', 'no. coeffs': 1, 'coeffs': [0.0], 'refine': False}})
-    except Exception:
-        pass
+    except Exception as exc:
+        raise RuntimeError(f"Could not prepare the screening background: {exc}") from exc
     try:
         phase.set_HAP_refinements({'Use': True, 'Scale': False}, histograms=[hist])
         phase.HAPvalue('Scale', 1.0, targethistlist=[hist])

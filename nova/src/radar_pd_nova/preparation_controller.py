@@ -132,7 +132,7 @@ class PreparationMixin:
         s=self.server.state;s.prep_busy=True;s.prep_operation=title;s.prep_error='';s.prep_message=title;s.flush()
         try:await coroutine
         except ValueError as exc:s.prep_error=str(exc)
-        except Exception as exc:s.prep_error=title+' could not finish ('+type(exc).__name__+'). Your saved jobs and artifacts remain available.'
+        except Exception as exc:s.prep_error=title+' could not finish ('+type(exc).__name__+'). The status of any submitted job is not confirmed. Check the existing Galaxy History record and saved outputs before retrying.'
         finally:s.prep_busy=False;s.prep_operation='';s.flush()
 
     def open_preparation_workspace(self,**_):

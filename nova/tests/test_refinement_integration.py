@@ -345,7 +345,7 @@ def test_representative_change_clears_previous_scan_cards_and_preflight(tmp_path
     app._refinement_workspace=w;app._refinement_internal=False
     app._refinement_approving=False;app._refinement_inspecting=False
     app._init_guided_refinement()
-    state.rf_experiment='exp';state.rf_source='1';state.rf_setup_mode='expert'
+    state.rf_experiment='exp';state.rf_source='1';state.rf_setup_mode='expert';state.rf_scope='all'
     state.rf_request=w.state['drafts']['exp']['request']
     app._refinement_sync()
     assert state.rf_cards and state.rf_plan_ready and state.rf_recipe_id
@@ -455,6 +455,7 @@ def test_changing_experiment_does_not_leave_model_exploration_for_an_existing_re
     synced=[];app._refinement_sync=lambda:synced.append(True)
     app._refinement_experiment_changed()
     assert state.rf_mode==expected and synced==[True]
+    assert state.rf_scope=='scans' and not state.rf_scans
 
 
 def approved(w,scope,*,future=False,existing=True):
@@ -474,6 +475,21 @@ def test_exact_sample_and_bank_scope_and_existing_backlog_are_snapshotted(tmp_pa
     w.run_next();assert w.run_next() is None
     assert w.public('exp')['jobs'][0]['status']=='completed'
     assert w.state['sources']['1']['source_sha256']=='1hash'
+
+
+def test_representative_can_be_excluded_from_series_recipe_queue(tmp_path):
+    w, rt = create(tmp_path)
+    w.observe([source('1'), source('2'), source('3')])
+    draft = w.prepare('exp', '1', 'background')
+    scope = RefinementScope('exp', 'scans', scans=('source:2', 'source:3'))
+    _, token = w.selection(scope)
+    recipe = w.approve('exp', draft['generation'], scope, existing=True,
+                       future=False, selection_token=token, approver='test')
+    jobs = w.start(recipe['id'], token)
+    assert {j['source']['id'] for j in jobs} == {'2', '3'}
+    while w.run_next():
+        pass
+    assert {call[1] for call in rt.calls if call[0] == 'run'} == {'2', '3'}
 
 
 def test_model_usage_survives_review_and_workspace_recovery(tmp_path):
@@ -521,6 +537,22 @@ def test_prepared_source_is_labeled_unqualified_in_refinement():
     app._refinement_sync_source()
     assert 'No refinement has been accepted' in s.rf_source_qualification
     assert s.rf_source_details[-1]['label']=='Prepared GPX'
+
+
+def test_inspected_profile_inventory_shows_present_missing_and_held_parameters():
+    app=RefinementMixin();state=SimpleNamespace(rf_source='1')
+    app.server=SimpleNamespace(state=state);app._guided_source_changed=lambda:None
+    item=source('1');item['metadata']={'physical_banks':{'h':2}}
+    item['context']={'phases':[],'histograms':[{'key':'h0','name':'h','instrument':{
+        'Type':'PNT','sig-0':1.,'sig-1':1.,'sig-2':1.,'sig-q':0.,'difC':1000.}}]}
+    app._refinement_workspace=SimpleNamespace(state={'sources':{'1':item}})
+    app._refinement_sync_source()
+    rows={row['parameter']:row for row in state.rf_context_profile_rows}
+    assert 'physical bank 2' in rows['sig-0']['histogram']
+    assert rows['sig-0']['status']=='Available for recipe review'
+    assert rows['X']['value']=='Not present'
+    assert 'not supported' in rows['difC']['status']
+    assert 'sig-3' not in rows
 
 
 def test_starting_result_warnings_stay_visible_and_clear_with_source():
@@ -615,6 +647,57 @@ def test_restart_holds_interrupted_local_work_and_never_silently_repeats(tmp_pat
     restored.retry(job['id']);restored.run_next();assert restored.state['jobs'][job['id']]['attempts']==2
 
 
+def test_terminal_galaxy_failure_is_not_misreported_or_retried(tmp_path):
+    from radar_pd_nova.refinement_runtime import GalaxyJobFailed
+    w, rt = create(tmp_path)
+    w.observe([source('1')])
+    recipe = approved(w, RefinementScope('exp'))
+    job = w.start(recipe['id'], recipe['selection_token'])[0]
+    w.state['jobs'][job['id']]['remote_action'] = {'galaxy_job_id': 'known-job'}
+    def fail(*_args, **_kwargs):
+        raise GalaxyJobFailed('Galaxy job known-job failed; inspect History')
+    rt.call = fail
+    result = w.run_next()
+    assert result['status'] == 'failed' and result['terminal_galaxy_failure']
+    assert result['remote_action']['galaxy_job_id'] == 'known-job'
+    with pytest.raises(ValueError, match='existing History record'):
+        w.retry(job['id'])
+    assert result['attempts'] == 1
+
+
+def test_stage_failure_message_identifies_setting_and_verified_rollback():
+    result = {'status': 'needs_review', 'error': 'No stage produced an accepted checkpoint',
+              'stage_outcomes': [{'id': 'profile', 'title': 'TOF profile',
+                  'status': 'rejected', 'reason': 'sig-1 makes variance non-positive',
+                  'rollback': 'previous_checkpoint_restored'}]}
+    message = refinement_status_message(result, None)
+    assert 'TOF profile' in message and 'sig-1' in message
+    assert 'Previous checkpoint restored' in message
+
+
+def test_unsupported_operations_are_not_presented_as_answerable_questions():
+    app=RefinementMixin()
+    state=SimpleNamespace(rf_experiment='exp',rf_source='1',rf_request='request',rf_setup_mode='expert')
+    app.server=SimpleNamespace(state=state)
+    app._refinement_workspace=SimpleNamespace(state={'sources':{'1':{}},'drafts':{}})
+    draft={'source_id':'1','request':'request','status':'needs_input',
+           'plan':{'questions':['Which bank?'],'unsupported':['Multi-k is not supported'],
+                   'stages':[],'assumptions':[]}, 'context':{'phases':[],'histograms':[]}}
+    app._refinement_sync_preview(draft)
+    assert state.rf_questions == ['Which bank?']
+    assert state.rf_unsupported == ['Multi-k is not supported']
+
+
+def test_answering_sigma3_clarification_replaces_only_with_user_selected_native_key():
+    app=RefinementMixin();submitted=[]
+    state=SimpleNamespace(rf_busy=False,rf_questions=['The pinned GSAS-II TOF profile has no sig-3 key.'],
+        rf_request='Refine σ0 and σ3.',rf_question_answer='',rf_experiment='exp',rf_source='1')
+    app.server=SimpleNamespace(state=state)
+    app.generate_refinement_recipe=lambda payload:submitted.append(payload)
+    app.answer_recipe_questions('sig-q')
+    assert submitted[0]['request']=='Refine σ0 and sig-q.'
+
+
 def test_pause_prevents_new_enrollment_and_queued_execution(tmp_path):
     w,rt=create(tmp_path);w.observe([source('1')]);r=approved(w,RefinementScope('exp'),future=True);w.start(r['id'],r['selection_token']);w.pause('exp')
     w.observe([source('2')]);assert len(w.state['jobs'])==1 and w.run_next() is None
@@ -636,6 +719,24 @@ def test_saved_needs_review_result_can_recover_verified_intermediate_stages(tmp_
     recovered=w.recover_job_artifacts(job['id'])
     assert recovered['status']=='needs_review'
     assert w.state['jobs'][job['id']]['artifact_recoveries']==1
+
+
+def test_output_recovery_uses_existing_job_without_refinement_resubmission():
+    async def check():
+        recovered=[];selected=[];tasks=[]
+        job={'remote_action':{'galaxy_job_id':'existing'},'result':{'status':'completed'}}
+        workspace=SimpleNamespace(state={'jobs':{'j':job}},recover_job_artifacts=lambda uid:recovered.append(uid))
+        state=SimpleNamespace(rf_selected_job='j',rf_experiment='exp',rf_recovering=False,
+                              rf_error='',rf_selected_message='',flush=lambda:None)
+        app=RefinementMixin();app.server=SimpleNamespace(state=state);app._refinement_workspace=workspace
+        async def select(uid,**kwargs):selected.append((uid,kwargs))
+        app._select_refinement_job=select
+        app._refinement_schedule=lambda coroutine,_name:tasks.append(asyncio.create_task(coroutine))
+        app.recover_refinement_output()
+        await asyncio.gather(*tasks)
+        assert recovered==['j'] and selected==[('j',{'show_fit':True})]
+        assert not state.rf_recovering
+    asyncio.run(check())
 
 
 def test_published_source_prefers_explicit_publication_and_hashes_its_actual_bytes(tmp_path):
@@ -1189,6 +1290,51 @@ def test_remote_job_recovers_existing_dispatch_instead_of_creating_new_attempt_i
     restored=RefinementWorkspace(w.root,history_id='history',runtime=rt);assert restored.state['jobs'][job['id']]['status']=='recovering'
     restored.run_next();assert rt.calls[-1][2]['resume']=={'uid':'existing-Galaxy-job'}
     assert rt.calls[-1][2]['dispatch_key']==job['id']
+
+
+def test_selected_scan_timeout_restart_and_output_recovery_keep_one_remote_job(tmp_path):
+    from radar_pd_nova.refinement_runtime import RuntimeUnavailable
+    w,rt=create(tmp_path);rt.kind='galaxy'
+    w.observe([source('1'),source('2'),source('3')])
+    draft=w.prepare('exp','1','background')
+    scope=RefinementScope('exp','scans',scans=('source:2',))
+    _,token=w.selection(scope)
+    recipe=w.approve('exp',draft['generation'],scope,existing=True,future=False,
+                     selection_token=token,approver='test')
+    queued=w.start(recipe['id'],token)
+    assert [j['source']['id'] for j in queued]==['2']
+    original=rt.call;submissions=[];resumptions=[]
+    accepted={'uid':'existing','galaxy_job_id':'one-Galaxy-job'}
+    def call(action,src,directory,**kwargs):
+        if action!='run':return original(action,src,directory,**kwargs)
+        if not kwargs.get('resume'):
+            submissions.append((src['id'],kwargs['dispatch_key']))
+            kwargs['on_submitted'](accepted)
+            raise RuntimeUnavailable('Observation timed out; the Galaxy job may still be running')
+        resumptions.append((src['id'],kwargs['dispatch_key'],kwargs['resume']))
+        Path(directory).mkdir(parents=True,exist_ok=True)
+        assets={'verified.gpx':b'verified artificial output','baseline.view.json':b'{}',
+                'final.view.json':b'{}','execution.json':b'{}','stage.view.json':b'{}'}
+        for name,content in assets.items():(Path(directory)/name).write_bytes(content)
+        files={name:file_sha(Path(directory)/name) for name in assets}
+        result=dict(status='completed',directory=str(directory),files=files,
+                    final_gpx='verified.gpx',output_sha256=files['verified.gpx'],
+                    baseline_view='baseline.view.json',final_view='final.view.json',
+                    execution='execution.json',stages=[dict(id='bg',gpx='verified.gpx',view='stage.view.json')])
+        verify_result_files(directory,result)
+        return result
+    rt.call=call
+    interrupted=w.run_next()
+    assert interrupted['status']=='interrupted' and interrupted['remote_action']==accepted
+    restored=RefinementWorkspace(w.root,history_id='history',runtime=rt)
+    restored.retry(queued[0]['id'])
+    finished=restored.run_next()
+    assert finished['status']=='completed' and finished['remote_action']==accepted, finished['message']
+    recovered=restored.recover_job_artifacts(queued[0]['id'])
+    assert recovered['status']=='completed'
+    assert submissions==[('2',queued[0]['id'])]
+    assert resumptions==[('2',queued[0]['id'],accepted),('2',queued[0]['id'],accepted)]
+    assert len(restored.state['jobs'])==1
 
 
 def test_result_archive_cannot_reference_files_outside_its_workspace(tmp_path):

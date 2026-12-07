@@ -1,7 +1,7 @@
 """Scoped measured-pattern comparisons with the frozen Focus U-Net.
 
-This supplies optional local morphology evidence alongside indicator votes. A scan is compared
-only with a selected earlier scan of the same specimen and reduction scope.
+This supplies optional local morphology evidence alongside indicator votes. Series
+comparisons use earlier scans; explicit ordered pairs may use either direction.
 The model proposes every displayed box; native measured evidence can reject a
 proposal and qualify a label, but cannot invent an event.
 """
@@ -312,6 +312,35 @@ class UnetTransitionEngine:
                 self._pairs.popitem(last=False)
             self._pairs.move_to_end(key)
         return compact
+
+    def compare_pair(self, reference_scan, selected_scan):
+        """Compare an explicit ordered pair without changing the series history."""
+        before_id = str(reference_scan.get('run_id') or '')
+        after_id = str(selected_scan.get('run_id') or '')
+        if not before_id or not after_id:
+            raise ValueError('Both scans need a unique result ID.')
+        if before_id == after_id:
+            raise ValueError('Choose two different scans for a model comparison.')
+        signatures = (self._source_key(reference_scan), self._source_key(selected_scan))
+        before_summary = self._summary(reference_scan)
+        after_summary = self._summary(selected_scan)
+        if before_summary['scope'] != after_summary['scope']:
+            raise ValueError('Choose scans from the same sample, bank and reduction series.')
+        context = self._pair_context(reference_scan, selected_scan)
+        before, after = self.load(reference_scan), self.load(selected_scan)
+        if (signatures != (self._source_key(reference_scan), self._source_key(selected_scan)) or
+                before.fingerprint != before_summary['pattern_sha256'] or
+                after.fingerprint != after_summary['pattern_sha256']):
+            raise ValueError('A measured source changed while the comparison was prepared. Select the scans again.')
+        comparison = self._compare(before, after, context)
+        return {'run_id': after_id, 'previous': before_id,
+                'group': digest(after_summary['scope']),
+                'pattern_sha256': after_summary['pattern_sha256'],
+                'status': comparison['status'], 'attention': comparison['attention'],
+                'events': comparison['events'], 'comparison': comparison,
+                'notices': list(dict.fromkeys(before_summary['notices'] + after_summary['notices'])),
+                'reason': '; '.join(comparison.get('reasons') or []),
+                'explicit_pair': True}
 
     def evaluate(self, scans, *, order_by="acquired", descending=False,
                  reference_gap=1, progress=None, cancelled=None):

@@ -20,6 +20,7 @@ from plotly.subplots import make_subplots
 from gpx_recipe.fit_domain import NATIVE_FIT_CONVENTION, native_powder_fit_mask
 from .scan_conditions import qualified_metadata, condition_display
 from .phase_model_labels import lattice_display_rows
+from .plot_colors import CATEGORICAL, DIFFERENCE, OBSERVED, SELECTED
 
 
 _EASTERN_TIME = tzstr("EST5EDT,M3.2.0/2,M11.1.0/2")
@@ -417,6 +418,7 @@ class CheckpointDescriptor:
     handoff_available: bool
     local_available: bool
     galaxy_element_name: str = ""
+    published_sha256: str = ""
 
 
 @dataclass
@@ -963,14 +965,14 @@ def component_figure(payload: dict[str, Any]) -> go.Figure:
     background = _array(payload, "background", "baseline") or _nested_array(payload, "data", "background", "baseline")
     figure = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.74, 0.26], vertical_spacing=0.04)
     figure.add_trace(
-        go.Scatter(x=q, y=target, mode="markers", name="Measured", marker={"size": 4, "color": "#27313d", "opacity": 0.58}),
+        go.Scatter(x=q, y=target, mode="markers", name="Measured", marker={"size": 4, "color": OBSERVED, "opacity": 0.58}),
         row=1,
         col=1,
     )
     if background:
         figure.add_trace(go.Scatter(x=q, y=background, mode="lines", name="Background", line={"color": "#9aa7b2", "dash": "dash"}), row=1, col=1)
     components = payload.get("components") or payload.get("phase_components") or payload.get("phases") or []
-    colors = ["#0f766e", "#2563eb", "#c2410c", "#7c3aed", "#a16207"]
+    colors = [color for color in CATEGORICAL if color not in {SELECTED, '#333333'}]
     if isinstance(components, dict):
         components = [{"label": key, "values": value} for key, value in components.items()]
     for index, component in enumerate(components if isinstance(components, list) else []):
@@ -991,8 +993,8 @@ def component_figure(payload: dict[str, Any]) -> go.Figure:
             row=1,
             col=1,
         )
-    figure.add_trace(go.Scatter(x=q, y=total, mode="lines", name="Total hypothesis fit", line={"color": "#dc2626", "width": 2.5}), row=1, col=1)
-    figure.add_trace(go.Scatter(x=q, y=residual, mode="lines", name="Difference", line={"color": "#0f766e", "width": 1.3}), row=2, col=1)
+    figure.add_trace(go.Scatter(x=q, y=total, mode="lines", name="Total hypothesis fit", line={"color": SELECTED, "width": 2.5}), row=1, col=1)
+    figure.add_trace(go.Scatter(x=q, y=residual, mode="lines", name="Difference", line={"color": DIFFERENCE, "width": 1.3}), row=2, col=1)
     figure.add_hline(y=0, line={"color": "#94a3b8", "width": 1}, row=2, col=1)
     figure.update_yaxes(title_text="Scaled intensity", row=1, col=1)
     figure.update_yaxes(title_text="Difference", row=2, col=1)
@@ -1136,11 +1138,11 @@ def gsas_figure(payload: dict[str, Any]) -> go.Figure:
         row_heights=[410, 125, tick_height],
         vertical_spacing=0.035,
     )
-    figure.add_trace(go.Scatter(x=x, y=observed, mode="markers", name="Observed", marker={"size": 3, "color": "#27313d", "opacity": 0.55}), row=1, col=1)
-    figure.add_trace(go.Scatter(x=model_x, y=model_y, mode="lines", name="Calculated", connectgaps=False, line={"color": "#dc2626", "width": 2}), row=1, col=1)
-    figure.add_trace(go.Scatter(x=model_x, y=model_residual, mode="lines", name="Difference", connectgaps=False, line={"color": "#0f766e", "width": 1.2}), row=2, col=1)
+    figure.add_trace(go.Scatter(x=x, y=observed, mode="markers", name="Observed", marker={"size": 3, "color": OBSERVED, "opacity": 0.55}), row=1, col=1)
+    figure.add_trace(go.Scatter(x=model_x, y=model_y, mode="lines", name="Calculated", connectgaps=False, line={"color": SELECTED, "width": 2}), row=1, col=1)
+    figure.add_trace(go.Scatter(x=model_x, y=model_residual, mode="lines", name="Difference", connectgaps=False, line={"color": DIFFERENCE, "width": 1.2}), row=2, col=1)
     figure.add_hline(y=0, line={"color": "#94a3b8", "width": 1}, row=2, col=1)
-    colors = ["#0f766e", "#2563eb", "#c2410c", "#7c3aed", "#a16207"]
+    colors = CATEGORICAL
     if isinstance(ticks, list):
         ticks = {str(label): values for label, values in zip(phase_order, ticks)}
     axis_labels: list[str] = []
@@ -2588,6 +2590,7 @@ def _checkpoint_descriptors(result: dict[str, Any], root: Path) -> list[Checkpoi
                 handoff_available=bool(collection_name or path),
                 local_available=path is not None,
                 galaxy_element_name=Path(collection_name).stem if collection_name else (path.stem if path else ""),
+                published_sha256=str(item.get('published_sha256') or ''),
             )
         )
     return descriptors

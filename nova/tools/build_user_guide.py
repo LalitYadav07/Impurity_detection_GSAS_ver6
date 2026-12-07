@@ -20,8 +20,8 @@ import re
 from user_guide_content import DOWNLOADS, TASKS, TROUBLESHOOTING
 
 NOVA = Path(__file__).resolve().parents[1]
-DATE = "2026-11-30"
-DOCUMENTATION_REVISION = "2026-11-30-new-user-polish"
+DATE = "2026-12-07"
+DOCUMENTATION_REVISION = "2026-12-07-feedback-upgrade"
 
 CSS = r"""
 :root{color-scheme:light;--ink:#203b32;--green:#195a40;--muted:#62776d;--line:#d4e2d9;--wash:#f2f6f3;--amber:#87541e;--soft:#edf5ee}
@@ -317,7 +317,7 @@ def build(root: Path) -> dict:
 <div class="shell"><aside class="sidebar"><label for="task-search">Find a task or control</label><input id="task-search" type="search" placeholder="Try profile, restore, error bars…" aria-controls="main"><a class="utility" href="#first-result">First result · five steps</a><a class="utility" href="#workspace-map">Tab map</a><nav aria-label="Guide tasks">{''.join(nav)}</nav>{planner_link}<a class="utility" href="#terms">Terms used in the app</a><a class="utility" href="#downloads">Example files</a><a class="utility" href="#help">Troubleshooting</a><a class="utility" href="reference-0.4.34.html">Archived AGES walkthrough</a><p class="nav-note">Keep your RADAR-PD session open while reading. This guide opens in a separate tab.</p></aside>
 <main id="main"><section class="intro"><p class="kicker">From your data to an inspected result</p><h1>Start with one result.<br>Then follow your experiment.</h1><p class="lead">Choose your starting point, check the inputs, and inspect the fit. Refinement and model searches are optional next steps.</p>
 <div class="routes">{planner_route}<a class="route" href="#live-setup"><strong>I have an IPTS</strong><span>Use Live and the guided setup. Existing scans work too.</span></a><a class="route" href="#single-pattern"><strong>I have a diffraction file</strong><span>Use Single pattern with a matching profile and candidate library.</span></a><a class="route" href="#recover"><strong>I have saved work</strong><span>Restore results or a stopped watch from the same Galaxy History.</span></a></div>
-<p class="scope-note">The steps describe application {e(version)}. The new interface screenshots were captured in app 0.7.69 on 2026-11-30, before this guide and label update; their actual capture version is shown. Populated screens recover the recorded public AGES example, not a new benchmark. Older screenshots retain their own version and date. The archived AGES walkthrough is a worked example, not a required setup for your experiment.</p></section>
+<p class="scope-note">The steps describe application {e(version)}. Some interface screenshots were captured in app 0.7.69 on 2026-11-30; their actual capture version is shown. Populated screens recover the recorded public AGES example, not a new benchmark. Older screenshots retain their own version and date. The archived AGES walkthrough is a worked example, not a required setup for your experiment.</p></section>
 {onboarding()}
 <p id="search-status" class="search-status" role="status" aria-live="polite"></p><p id="search-empty" class="empty" hidden>No matching task. Try a visible control name or clear the search.</p>
 {''.join(cards)}

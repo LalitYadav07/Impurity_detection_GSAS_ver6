@@ -372,6 +372,23 @@ def test_mapping_import_requires_review_and_does_not_assume_naive_times(tmp_path
     assert not app._post_settings().axis_mappings
 
 
+@pytest.mark.parametrize('row,column', [
+    ('voltage,NOM_1_BANK1,4.1,V,log,measured,true,bad', 'standard_uncertainty'),
+    ('voltage,NOM_1_BANK1,4.1,V,,measured,true,1', 'source'),
+    ('banana,NOM_1_BANK1,4.1,V,log,measured,true,1', 'axis'),
+    ('voltage,,4.1,V,log,measured,true,1', 'run_id'),
+])
+def test_mapping_import_reports_row_and_field_without_replacing_existing_settings(tmp_path,row,column):
+    app=app_with_data()
+    before=copy.deepcopy(app.server.state.post_analysis)
+    path=tmp_path/'mapping.csv'
+    path.write_text('axis,run_id,value,unit,source,kind,verified,standard_uncertainty\n'+row+'\n')
+    app.server.state.post_analysis_mapping_path=str(path)
+    app.import_post_analysis_mapping()
+    assert 'row 2' in app.server.state.post_analysis_error and 'column '+column in app.server.state.post_analysis_error
+    assert app.server.state.post_analysis==before
+
+
 def test_rechecking_reusable_configuration_does_not_erase_post_analysis_choices():
     app = app_with_data()
     config = AnalysisConfig(sample_elements=["Fe"])

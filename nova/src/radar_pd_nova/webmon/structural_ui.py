@@ -340,9 +340,11 @@ class StructuralLiveMixin:
             self.webmon_render_structural()
         except Exception as exc:
             if current():
-                s.webmon_calculation_status='Failed';s.webmon_structural_message=str(exc)
                 from .stream import ReviewRequired
-                s.webmon_structural_recovery=isinstance(exc,ReviewRequired)
+                needs_review=isinstance(exc,ReviewRequired)
+                s.webmon_calculation_status='Needs review' if needs_review else 'Failed'
+                s.webmon_structural_message=f"Run {stream.run} · revision {item['revision']}: {exc}"
+                s.webmon_structural_recovery=needs_review
         finally:
             if self._webmon_scope_current(owner):
                 if self._webmon_cancelled:s.webmon_structural_recovery=True
@@ -388,7 +390,7 @@ class StructuralLiveMixin:
                 for mode in phase.get('modes',[]):
                     parameters.append(dict(phase=phase['name'],parameter=mode['label'],value=f"{mode['value']:.7g}",unit='native mode amplitude'))
             s.webmon_structural_parameters=parameters
-        except (OSError,ValueError,KeyError,TypeError) as exc:s.webmon_structural_message='Plot unavailable: '+str(exc)
+        except (OSError,ValueError,KeyError,TypeError) as exc:s.webmon_structural_message='The saved structural plot could not be opened: '+str(exc)+'. This display error does not by itself establish that the fit failed; check the saved result and its source revision.'
 
     def webmon_structural_control(self,name,value,**_):
         choices={'webmon_structural_axis':{'d','q','native'},'webmon_structural_scale':{'linear','log'}}

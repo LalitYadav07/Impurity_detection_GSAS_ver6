@@ -5,6 +5,14 @@ from radar_pd_nova.refinement_sources import (
 from test_refinement_integration import create, source
 
 
+def test_new_recipe_scope_requires_explicit_scan_selection():
+    from radar_pd_nova.refinement_controller import RefinementMixin
+    defaults = RefinementMixin._refinement_state_defaults()
+    assert defaults['rf_scope'] == 'scans'
+    assert defaults['rf_scans'] == []
+    assert defaults['rf_future'] is False
+
+
 def two_reductions():
     a, b = source('1'), source('2')
     a['scan_key'] = b['scan_key'] = 'same-physical-run-and-bank'

@@ -11,10 +11,11 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from .results import experiment_axis_options, _experiment_axis, _display_metric_record
 from .refinement_messages import refinement_review_status
+from .plot_colors import CATEGORICAL, OBSERVED, REFERENCE, SELECTED
 from gpx_recipe.fit_domain import DOMAIN_SCHEMAS, NATIVE_FIT_CONVENTION, histogram_domain_schema, canonical_observations, fit_domain_digest
 from gpx_recipe.phase_labels import phase_label
 
-COLORS=['#147d64','#b56016','#8064a2','#1d82a3','#c35069','#6c7d28','#5064a2']
+COLORS=list(CATEGORICAL)
 
 
 def electrical_exposure(source):
@@ -103,10 +104,10 @@ def fit_figure(baseline,polished,*,histogram=None,axis='d',display='compare',res
     x=xx[order]
     y=np.asarray([np.nan if value is None else value for value in observed],dtype=float)[order]
     y=np.where(valid[order],y,np.nan)
-    figure.add_trace(go.Scattergl(x=x,y=y,mode='markers',marker=dict(color='#202c32',size=2.2),name='Observed',hovertemplate='%{x:.6g}<br>Observed %{y:.6g}<extra></extra>'),row=1,col=1)
+    figure.add_trace(go.Scattergl(x=x,y=y,mode='markers',marker=dict(color=OBSERVED,size=2.2),name='Observed',hovertemplate='%{x:.6g}<br>Observed %{y:.6g}<extra></extra>'),row=1,col=1)
     traces=[]
-    if display in {'original','compare'}:traces.append((starting_label,original,'#81908b','dash'))
-    if display in {'polished','compare'}:traces.append(('Selected refinement',current,'#2368c4','solid'))
+    if display in {'original','compare'}:traces.append((starting_label,original,REFERENCE,'dash'))
+    if display in {'polished','compare'}:traces.append(('Selected refinement',current,SELECTED,'solid'))
     evaluated=[h for _,h,_,_ in traces if h.get('fit_statistics',{}).get('calculation_status')!='not_yet_evaluated']
     standardized=bool(evaluated) and all(h.get('weights') is not None and isinstance(h.get('weight_factor'),(int,float)) and h['weight_factor']>0 for h in evaluated)
     for label,h,color,dash in traces:

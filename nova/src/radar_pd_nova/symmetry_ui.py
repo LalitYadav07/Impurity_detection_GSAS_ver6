@@ -134,6 +134,13 @@ def model_exploration(app):
                 html.P('Native geometry and starting curves are prepared for each exact input context. All independent displacement and lattice coordinates are fitted jointly, and the saved GPX is independently checked with GSAS-II. Fixed secondary nuclear phases are retained. Check the parent peak widths before interpreting lower Rwp as symmetry breaking. Unresolved optimization remains visible; a good fit alone does not identify a unique structure.',v_if="sx_kind === 'structural'",classes='rf-notice')
                 html.P('Profiled optimization varies the allowed magnetic components and the selected common scale/background against the same GSAS-II model. It requires a commensurate constructed model, symmetry-allowed components and one neutron histogram. Unsupported inputs stop with a reason.',v_if="sx_kind === 'magnetic' && sx_magnetic_optimizer === 'profiled_quadratic'",classes='rf-notice')
                 select('Nuclear parent','sx_parent','sx_parents')
+                html.P('These are nuclear phases already in the starting GPX. If your sample phase is missing, choose or prepare a GPX containing the correct nuclear model before continuing.',classes='rf-notice')
+                html.P('Choose the nuclear phase for this search.',v_if='!sx_parent',classes='rf-notice')
+                with html.Details(v_if='!!sx_parent_info',classes='mt-2 mb-2'):
+                    html.Summary('Inspect the selected nuclear model')
+                    html.P('{{ sx_parent_info }}',classes='rf-notice')
+                    html.P('These are the sites and occupancies recorded in the GPX, not a calculated chemical formula. Check that they describe your sample.',classes='rf-notice')
+                    v.VDataTable(v_if='sx_parent_atoms.length',items=('sx_parent_atoms',),headers=("[{title:'Site',key:'label'},{title:'Species',key:'species'},{title:'Occupancy',key:'occupancy'}]",),items_per_page=6,density='compact')
                 select('Histogram / bank','sx_histogram','sx_histograms')
                 with html.Div():
                     v.VTextField(label='k in this parent basis · rational components',v_model=('sx_k',),placeholder='0, 0, 1/2',density='compact',variant='outlined',hide_details=True)
@@ -194,7 +201,7 @@ def model_exploration(app):
                 html.P('Hover over Bragg ticks for the exact template reflection and indexing basis. Observed-minus-nuclear includes errors in the nuclear model; it is not a list of confirmed magnetic peaks.',classes='rf-notice')
             html.P("{{ sx_kind === 'structural' ? 'Once its ranking model is ready, a selected structural library reuses its stored constructions after native compatibility checks, without querying ISODISTORT again. Without one, discovery sends the selected parent structure, without pattern arrays, to ISODISTORT. Review the OPD scope and construction budget; deferred or failed models remain visible. A budget smaller than the selected tier requires a narrower scope.' : 'Discovery sends parent symmetry operations and k to Bilbao. Refinement consumes the cached catalog offline.' }}",v_if='sx_has_context',classes='rf-notice')
             html.P('Review and use a k-survey candidate, or enter an exact rational k, before discovering models.',v_if="sx_has_context && sx_kind === 'magnetic' && !sx_k.trim()",classes='rf-notice')
-            v.VBtn('Discover finite candidates',v_if='sx_has_context',click=app.discover_symmetry_candidates,disabled=("sx_busy || !sx_k.trim() || (sx_kind === 'structural' && sx_reference_required && !sx_parent_reference)",),variant='outlined',color='#15543c')
+            v.VBtn('Discover finite candidates',v_if='sx_has_context',click=app.discover_symmetry_candidates,disabled=("sx_busy || !sx_parent || !sx_k.trim() || (sx_kind === 'structural' && sx_reference_required && !sx_parent_reference)",),variant='outlined',color='#15543c')
             html.P('{{ sx_message }}',v_if='sx_busy',role='status',aria_live='polite',classes='rf-notice mt-2')
             html.P('{{ sx_discovery_scope }}',v_if='sx_discovered && !!sx_discovery_scope',classes='rf-notice mt-4')
             with html.Details(v_if='sx_discovered && sx_discovery_rows.length',classes='mt-3'):
@@ -208,7 +215,7 @@ def model_exploration(app):
                     select('Scans to refine','sx_existing',"[{title:'Current scan only',value:'selected'},{title:'Select scans',value:'custom'},{title:'All matching scans',value:'sample'}]")
                     app._number_field(label='Maximum scans',v_model=('sx_max_scans',),min=1,max=2000,density='compact',variant='outlined')
                 scan_select('Select scans · search by run or temperature','sx_selected_scans','sx_selectable_scans',v_if="sx_existing === 'custom'",multiple=True,chips=True,closable_chips=True,classes='mt-3')
-                html.P('Only the same sample, bank and starting recipe stage are listed. The plan includes the exact scan selection; other samples and checkpoints remain separate.',classes='rf-notice')
+                html.P('The starting GPX supplies the parent model. It is refined only when included in the chosen scan scope. Only matching sample, bank and starting recipe stage are listed, and each target is checked before refinement.',classes='rf-notice')
                 v.VCheckbox(label='Follow new matching GPXs while this session is open',v_model=('sx_follow_new',),density='compact')
                 html.P('Each new scan is checked against the reviewed parent, sample, bank and recipe. Incompatible inputs wait for review.',classes='rf-notice')
                 with html.Div(v_if='!sx_candidates.length || !sx_adequate',classes='sx-next-steps',raw_attrs=['aria-label="Steps needed before building a model campaign"']):
@@ -327,7 +334,7 @@ def model_exploration(app):
                     v_if="sx_selected_kind === 'magnetic' && sx_has_gpx",classes='rf-notice')
                 html.P('Open this exact structural GPX as one recipe input. Its constraints and review warnings are retained; no refinement starts until you approve and start a recipe.',
                     v_if="sx_selected_kind === 'structural'",classes='rf-notice')
-                html.P('{{ gsasii_status_message }}',v_if="gsasii_session_status === 'starting' || gsasii_session_status === 'error'",classes='rf-notice',raw_attrs=['aria-live="polite"'])
+                html.P('{{ gsasii_status_message }}',v_if="gsasii_session_status === 'starting' || gsasii_session_status === 'error' || gsasii_session_status === 'ready'",classes='rf-notice',raw_attrs=['aria-live="polite"'])
                 html.P('Desktop target: {{ sx_gsas_model || "another GPX opened in this viewer" }}. Save and exit that desktop before opening a different model.',
                     v_if="gsasii_session_status === 'ready'",classes='rf-notice')
                 with html.Details(classes='mt-3'):

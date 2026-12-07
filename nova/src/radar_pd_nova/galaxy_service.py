@@ -2393,6 +2393,7 @@ class GalaxyService:
                     active = bool(entry.get("active"))
                     if active and target:
                         action.outputs["launch_url"] = str(target)
+                        action.interactive_was_ready = True
                         action.status = RunStatus.RUNNING
                         action.message = (
                             "GSAS-II session is ready"
@@ -2402,21 +2403,26 @@ class GalaxyService:
                     elif action.status == RunStatus.OK and not active:
                         action.outputs.pop("launch_url", None)
                         if action.tool_id == GSASII_INTERACTIVE_TOOL_ID:
-                            action.message = "GSAS-II session closed; the saved project is available in Galaxy History"
+                            action.message = "GSAS-II session closed. Check Galaxy History for its saved project output; unsaved changes may be unavailable."
                         else:
                             action.status = RunStatus.ERROR
                             action.message = stderr[-2000:] or "Result Explorer stopped before its NDIP entry point became active"
-                    elif action.status == RunStatus.RUNNING and not active and not action.outputs.get("launch_url"):
-                        action.message = _interactive_pending_message(action.tool_id, running=True)
-                elif action.status == RunStatus.RUNNING and not action.outputs.get("launch_url"):
-                    action.message = _interactive_pending_message(action.tool_id, running=True)
+                    elif action.status == RunStatus.RUNNING and (not active or not target):
+                        action.outputs.pop("launch_url", None)
+                        action.message = ("Galaxy reports this interactive job is running, but its previously active connection is unavailable. Checking the same job; no replacement was submitted. Check Galaxy History for saved outputs."
+                                          if action.interactive_was_ready else _interactive_pending_message(action.tool_id, running=True))
+                elif action.status == RunStatus.RUNNING:
+                    action.outputs.pop("launch_url", None)
+                    action.message = ("Galaxy reports this interactive job is running, but its previously active connection is unavailable. Checking the same job; no replacement was submitted. Check Galaxy History for saved outputs."
+                                      if action.interactive_was_ready else _interactive_pending_message(action.tool_id, running=True))
                 elif action.status == RunStatus.OK and action.tool_id == RESULT_EXPLORER_TOOL_ID:
                     action.status = RunStatus.ERROR
                     action.message = stderr[-2000:] or "Result Explorer stopped before its NDIP entry point became active"
             except Exception:
-                if action.status == RunStatus.RUNNING and not action.outputs.get("launch_url"):
-                    action.message = _interactive_pending_message(action.tool_id, running=True,
-                                                                  address_retry=True)
+                if action.status == RunStatus.RUNNING:
+                    action.message = (_interactive_pending_message(action.tool_id, running=True, address_retry=True)
+                                      if not action.outputs.get("launch_url") else
+                                      "The existing interactive connection could not be rechecked. Its link may be stale; checking the same Galaxy job without submitting a replacement.")
         action.updated_utc = datetime.now(timezone.utc).isoformat()
         return action
 

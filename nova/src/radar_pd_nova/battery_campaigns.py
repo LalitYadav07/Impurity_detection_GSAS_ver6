@@ -189,10 +189,10 @@ def prepare_portfolio(workspace, entries, *, note, close_fit_band=0.1,
     li_profile = validate_profile(li_profile)
     if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_TRIALS:
         raise ValueError(f'Declare one to {MAX_TRIALS} finite family/start pairs')
-    for value in (close_fit_band, maximum_wss_per_point, maximum_last_cycle_shift_over_sigma):
+    for label,value in (('Close-fit screening band',close_fit_band),('Per-bank residual ceiling',maximum_wss_per_point),('Final-cycle shift/sigma ceiling',maximum_last_cycle_shift_over_sigma)):
         if value is not None and (type(value) not in (int, float) or
                                  not math.isfinite(value) or value < 0):
-            raise ValueError('Diagnostic tolerances must be finite and nonnegative')
+            raise ValueError(label+' must be finite and nonnegative')
     if close_fit_band is None:
         raise ValueError('Declare the close-fit screening band')
     if maximum_last_cycle_shift_over_sigma is None:
@@ -208,7 +208,9 @@ def prepare_portfolio(workspace, entries, *, note, close_fit_band=0.1,
         if (family, seed) in pairs:
             raise ValueError('Family/start pairs must be unique')
         pairs.add((family, seed))
-        result = verify_prepared(entry['model'])
+        try:result = verify_prepared(entry['model'])
+        except (OSError,ValueError) as exc:
+            raise ValueError(f'Family {family}, start {seed}: the prepared model could not be verified: {exc}') from exc
         source = prepared_source(workspace, entry['model'], result)
         source = workspace.inspect(source['id'])
         source, view = (_native_observation_view(workspace, source, revision='held-li-v2') if li_profile
@@ -220,7 +222,7 @@ def prepare_portfolio(workspace, entries, *, note, close_fit_band=0.1,
                         reduction_evidence=sorted(record['sha256'] for record in spec.get('reduction_evidence', [])),
                         raw_sources=sorted({b['data']['sha256'] for b in spec['banks']}))
         if identities and identity != identities[0]:
-            raise ValueError('Compare the same cell, exposure, reduction, banks, profiles, weights and fit limits')
+            raise ValueError(f'Family {family}, start {seed}: input observations differ from the first trial. Compare the same cell, exposure, reduction, banks, profiles, weights and fit limits.')
         identities.append(identity)
         context = source['context']
         plan = (profile_recipe(context, source['metadata']['physical_banks'], refinement_policy, li_profile) if li_profile
@@ -237,13 +239,13 @@ def prepare_portfolio(workspace, entries, *, note, close_fit_band=0.1,
         else:
             topology = digest([context['model_signature'], fixed])
         if family in family_topologies and family_topologies[family] != topology:
-            raise ValueError('Starts in one family must retain topology and all fixed atomic/shape inputs')
+            raise ValueError(f'Family {family}, start {seed}: starts in one family must retain topology and all fixed atomic/shape inputs.')
         family_topologies[family] = topology
         values = starting_values(context)
         backgrounds = [dict(name=h['name'], background=h.get('background')) for h in context['histograms']]
         values_hash = digest([topology, values, backgrounds])
         if values_hash in scientific_starts:
-            raise ValueError('Duplicate scientific starting values are not independent trials')
+            raise ValueError(f"Family {family}, start {seed}: Duplicate scientific starting values are not independent trials.")
         scientific_starts.add(values_hash)
         trials.append(dict(id=digest([family, seed, source['id']])[:24], family=family,
                            seed=seed, source=source, starting_values=values,
@@ -261,7 +263,8 @@ def prepare_portfolio(workspace, entries, *, note, close_fit_band=0.1,
         result = workspace.runtime.call('preview', source, directory, plan=plan,
                     dispatch_key=digest(['battery-preview', source['source_sha256'], plan_hash(plan)])[:24])
         if result['status'] != 'preview_passed':
-            raise ValueError(result.get('error') or 'A portfolio trial failed native preflight')
+            reason=result.get('error') or 'Native preflight failed'
+            raise ValueError(f"Family {trial['family']}, start {trial['seed']}: {reason}. No portfolio trials were queued.")
         if li_profile:
             verify_profile_preview(source['context'], result['preview'], li_profile)
         trial['preview'] = result['preview']

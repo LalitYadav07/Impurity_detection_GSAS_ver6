@@ -317,6 +317,14 @@ def inspect_cif_archive(contents: bytes, original_name: Any) -> dict[str, Any]:
     }
 
 
+class CifSourceArchiveError(ValueError):
+    """No source survived validation; preserve the producer's per-file reasons."""
+
+    def __init__(self, failures: list[str]):
+        super().__init__('No usable CIF structures remained after validation')
+        self.failures = list(failures)
+
+
 def build_cif_source_archive(source_paths: Iterable[str], library_name: str) -> tuple[Path, dict[str, Any]]:
     """Create one validated, deduplicated CIF bundle from CIF and ZIP sources."""
 
@@ -376,7 +384,7 @@ def build_cif_source_archive(source_paths: Iterable[str], library_name: str) -> 
 
     if not written:
         target.unlink(missing_ok=True)
-        raise ValueError("No usable CIF structures remained after validation")
+        raise CifSourceArchiveError(skipped)
     duplicate_count = sum(reason.endswith(": duplicate structure file") for reason in skipped)
     return target, {"cif_count": written, "source_count": written + len(skipped),
                     "skipped_count": len(skipped), "failures": skipped,

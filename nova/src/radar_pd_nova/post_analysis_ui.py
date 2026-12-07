@@ -9,12 +9,14 @@ from collections import Counter
 from pathlib import Path
 
 from trame.widgets import html, plotly, vuetify3 as vuetify
+from pydantic import ValidationError
 
 from .post_analysis import (
     PostAnalysisSettings,
     ViewSettings,
     RECIPES,
     AXES,
+    AxisMapping,
     calculate_views,
     recipe_options,
     _phase_rows,
@@ -1136,13 +1138,14 @@ class PostAnalysisMixin(TransitionTrackingMixin, ScanInterpretationMixin):
                     if index > 10002:
                         raise ValueError("Mapping exceeds 10,000 rows")
                     axis = str(row.get("axis") or "").strip()
+                    supported = {'temperature','magnetic_field','pressure','voltage','capacity','sample_state'}
+                    if axis not in supported:
+                        raise ValueError(f"Mapping row {index}, column axis: {axis[:80]!r} is unsupported. Choose one of: {', '.join(sorted(supported))}.")
+                    key_column = 'sample_id' if axis == 'sample_state' else 'run_id'
                     key = str(
-                        row.get("sample_id" if axis == "sample_state" else "run_id") or ""
+                        row.get(key_column) or ""
                     ).strip()
-                    if not key or axis not in AXES:
-                        raise ValueError(
-                            f"Mapping row {index}: missing identifier or unsupported axis"
-                        )
+                    if not key:raise ValueError(f'Mapping row {index}, column {key_column}: enter the exact identifier for this mapping.')
                     if str(row.get("verified") or "").strip().lower() != "true":
                         raise ValueError(
                             f"Mapping row {index}: review the value and set verified=true"
@@ -1152,16 +1155,24 @@ class PostAnalysisMixin(TransitionTrackingMixin, ScanInterpretationMixin):
                         value = float(value)
                     except ValueError:
                         pass
+                    uncertainty = str(row.get('standard_uncertainty') or '').strip()
+                    try:uncertainty = float(uncertainty) if uncertainty else None
+                    except ValueError:raise ValueError(f'Mapping row {index}, column standard_uncertainty: enter a nonnegative number or leave it blank.') from None
                     entry = {
                         "value": value,
                         "unit": str(row.get("unit") or "").strip(),
                         "source": str(row.get("source") or "").strip(),
-                        "kind": row.get("kind"),
+                        "kind": str(row.get("kind") or '').strip(),
                         "verified": True,
                         "branch": str(row.get("branch") or "").strip() or None,
                         "cycle": str(row.get("cycle") or "").strip() or None,
-                        "standard_uncertainty": float(row["standard_uncertainty"]) if str(row.get("standard_uncertainty") or "").strip() else None,
+                        "standard_uncertainty": uncertainty,
                     }
+                    try:AxisMapping.model_validate(entry)
+                    except ValidationError as exc:
+                        first=exc.errors(include_url=False)[0]
+                        field='.'.join(str(v) for v in first.get('loc',())) or 'value'
+                        raise ValueError(f"Mapping row {index}, column {field}: {first.get('msg','invalid value')}. Review this field; the existing mappings were not changed.") from None
                     if key in mapping.get(axis, {}) and mapping[axis][key] != entry:
                         raise ValueError(
                             f"Mapping row {index}: conflicting duplicate; remove the previous mapping before replacing it"

@@ -201,9 +201,16 @@ class PlanningMixin(PlanningStorageMixin):
         values=list(s.plan_cell_values);values[int(index)]=str(value or '').strip()[:40]
         s.plan_cell_values=values;self._planning_edited()
         try:
-            if any(values) and not all(values):raise ValueError('Complete all six child lattice parameters, or leave all six blank.')
-            numbers=list(map(float,values)) if any(values) else []
-            if numbers and not np.isfinite(numbers).all():raise ValueError('Child lattice parameters must be finite.')
+            names=('a','b','c','alpha','beta','gamma')
+            if any(values) and not all(values):
+                raise ValueError('Complete all six child lattice parameters, or leave all six blank. Missing: '+', '.join(name for name,entry in zip(names,values) if not entry)+'.')
+            numbers=[]
+            for position, entry in enumerate(values if any(values) else []):
+                unit='Å' if position<3 else 'degrees'
+                try:number=float(entry)
+                except ValueError:raise ValueError(f'Child lattice parameter {names[position]} ({unit}) must be a finite number.') from None
+                if not np.isfinite(number):raise ValueError(f'Child lattice parameter {names[position]} ({unit}) must be a finite number.')
+                numbers.append(number)
             s.plan_structural_cell=json.dumps(numbers) if numbers else ''
             self._planning_input_errors.pop('cell',None);s.plan_error=''
         except ValueError as exc:
@@ -474,10 +481,15 @@ class PlanningMixin(PlanningStorageMixin):
         self._planning_edited()
         try:
             field='plan_parameters' if kind=='magnetic' else 'plan_structural_parameters'
-            values=json.loads(getattr(self.server.state,field));number=float(value)
+            try:values=json.loads(getattr(self.server.state,field))
+            except (TypeError,ValueError):raise ValueError('Saved model coordinates could not be read. Reload the prepared model before editing.') from None
             limit=30 if kind=='magnetic' else 2
-            if name not in values or not np.isfinite(number) or abs(number)>limit:
-                raise ValueError(f'Supply a finite allowed coordinate within ±{limit}')
+            unit='μB' if kind=='magnetic' else 'Å'
+            if name not in values:raise ValueError(f'Coordinate {name} is not in the prepared model. Reload the model and select an available coordinate.')
+            try:number=float(value)
+            except (ValueError,TypeError):raise ValueError(f'Coordinate {name} ({unit}) must be a finite number within ±{limit}.') from None
+            if not np.isfinite(number) or abs(number)>limit:
+                raise ValueError(f'Coordinate {name} ({unit}) must be a finite number within ±{limit}.')
             values[name]=number;self._planning_parameter_rows(kind,values);self.server.state.plan_error=''
             self._planning_input_errors.pop((kind,name),None)
         except (ValueError,TypeError) as exc:

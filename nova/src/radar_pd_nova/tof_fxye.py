@@ -23,6 +23,7 @@ class TofBank:
     numeric_sha256: str
     geometry_header: str
     quality_errors: tuple[str, ...] = ()
+    quality_details: tuple[str, ...] = ()
 
 
 def signature(path):
@@ -37,17 +38,21 @@ def inspect_slog_banks(path, run_number, *, label, selected_bank=None, inventory
         raise ValueError(f'{label} reduction exceeds the 64 MiB inspection limit')
     banks, prefix, values, digest = [], [], None, sha256()
     geometry, declared, count, errors = None, None, 0, []
+    invalid_count, first_invalid = 0, None
     number = r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?'
 
     def finish():
         if values is None:
             return
         if count != values['records']:
-            raise ValueError(f'{label} bank is truncated or still being written')
+            raise ValueError(f"{label} physical bank {values['bank']} is truncated or still being written: found {count} of {values['records']} records. Wait for completion or obtain a corrected reduction.")
+        details = []
+        if invalid_count:
+            details.append(f"Physical bank {values['bank']}: {invalid_count} invalid numeric record(s); first is record {first_invalid[0]} (TOF={first_invalid[1]:g}, intensity={first_invalid[2]:g}, uncertainty={first_invalid[3]:g}). Check the reduction; do not substitute another bank.")
         if errors and not inventory_only and (selected_bank is None or values['bank'] == selected_bank):
-            raise ValueError(errors[0])
+            raise ValueError(errors[0] + ('. '+details[0] if details else f". Check physical bank {values['bank']} in the reduced file."))
         banks.append(TofBank(**values, numeric_sha256=bank_digest.hexdigest(),
-                             quality_errors=tuple(dict.fromkeys(errors))))
+                             quality_errors=tuple(dict.fromkeys(errors)), quality_details=tuple(details)))
 
     with path.open('rb') as stream:
         for line in stream:
@@ -74,6 +79,7 @@ def inspect_slog_banks(path, run_number, *, label, selected_bank=None, inventory
                               angle=geometry[0], difc=geometry[1], geometry_header=geometry[2],
                               minimum_tof=0., maximum_tof=0.)
                 geometry, count, bank_digest, errors = None, 0, sha256(), []
+                invalid_count, first_invalid = 0, None
                 continue
             if values is None:
                 prefix.append(text)
@@ -95,6 +101,8 @@ def inspect_slog_banks(path, run_number, *, label, selected_bank=None, inventory
                     continue
                 if not all(math.isfinite(v) for v in (x, y, sigma)) or sigma <= 0 or x <= 0:
                     errors.append(f'Nonfinite data or nonpositive uncertainty/TOF in {label} bank')
+                    invalid_count += 1
+                    if first_invalid is None:first_invalid=(count+1,x,y,sigma)
                 if count and x <= values['maximum_tof']:
                     errors.append(f'{label} bank TOF must increase strictly')
                 if math.isfinite(x) and x > 0:

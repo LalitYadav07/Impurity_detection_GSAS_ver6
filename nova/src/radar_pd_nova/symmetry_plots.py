@@ -6,6 +6,7 @@ from plotly.subplots import make_subplots
 
 from gpx_recipe.symmetry_results import TERMINAL
 from .symmetry_workspace import view_for,pin_label
+from .plot_colors import CATEGORICAL, DIFFERENCE, OBSERVED, REFERENCE, SELECTED
 
 COLORS={'valid':'#16744f','optimization_unresolved':'#b26b12','inadequate_fit':'#8d4961','physical_rejection':'#a1483a'}
 
@@ -63,14 +64,14 @@ def fit(selected,pins=(),*,axis='d',reset=0,intensity_scale='linear'):
     def intensity(values):
         y=display(values)
         return np.where(y>0,y,np.nan) if intensity_scale=='log' else y
-    fig.add_trace(go.Scattergl(x=xx,y=intensity(obs),mode='markers',marker=dict(color='#293e38',size=3),name='Observed'),row=1,col=1)
+    fig.add_trace(go.Scattergl(x=xx,y=intensity(obs),mode='markers',marker=dict(color=OBSERVED,size=3),name='Observed'),row=1,col=1)
     calculated_label='Native-verified representative' if selected.get('status')=='profile_equivalent' else 'Selected calculated'
-    fig.add_trace(go.Scattergl(x=xx,y=intensity(calc),mode='lines',connectgaps=False,line=dict(color='#2377be',width=1.5),name=calculated_label),row=1,col=1)
+    fig.add_trace(go.Scattergl(x=xx,y=intensity(calc),mode='lines',connectgaps=False,line=dict(color=SELECTED,width=1.5),name=calculated_label),row=1,col=1)
     for index,pin in enumerate(pins[:2]):
         if pin['source']!=selected['source'] or not pin['has_view'] or pin['id']==selected['id']:continue
         pv=view_for(pin)
         if pv['x']!=v['x'] or pv['fitted']!=v['fitted'] or pv['observed']!=v['observed']:continue
-        fig.add_trace(go.Scattergl(x=xx,y=intensity(pv['calculated']),mode='lines',connectgaps=False,line=dict(color=['#c2701b','#884fba'][index],dash='dot'),
+        fig.add_trace(go.Scattergl(x=xx,y=intensity(pv['calculated']),mode='lines',connectgaps=False,line=dict(color=[REFERENCE,DIFFERENCE][index],dash='dot'),
             name='Pinned · '+pin_label(pin),text=pin_label(pin,include_start=True),
             hovertemplate='%{text}<br>x %{x:.5g}<br>Intensity %{y:.5g}<extra></extra>'),row=1,col=1)
     for index,tick in enumerate(v['ticks']):
@@ -84,11 +85,11 @@ def fit(selected,pins=(),*,axis='d',reset=0,intensity_scale='linear'):
             if len(siblings)>1:legend_label+=' '+str(siblings.index(phase)+1)
             legend=legend_label+' Bragg'
         else:legend=tick['phase']+' Bragg'
-        fig.add_trace(go.Scatter(x=tx[keep],y=np.full(keep.sum(),index),mode='markers',marker=dict(symbol='line-ns-open',size=8,color=['#157347','#ae4e4e','#815ba1'][index%3]),name=legend,hovertemplate=tick['phase']+'<br>%{x:.5g}<extra></extra>'),row=2,col=1)
+        fig.add_trace(go.Scatter(x=tx[keep],y=np.full(keep.sum(),index),mode='markers',marker=dict(symbol='line-ns-open',size=8,color=CATEGORICAL[index%len(CATEGORICAL)]),name=legend,hovertemplate=tick['phase']+'<br>%{x:.5g}<extra></extra>'),row=2,col=1)
     if not v['ticks']:
         fig.add_annotation(text='Bragg positions unavailable in this saved view',x=.5,y=.5,
             xref='x2 domain',yref='y2 domain',showarrow=False,font=dict(size=11,color='#62776d'))
-    fig.add_trace(go.Scattergl(x=xx,y=display(obs-calc),mode='lines',connectgaps=False,line=dict(color='#6b7974',width=1),name='Observed − calculated'),row=3,col=1)
+    fig.add_trace(go.Scattergl(x=xx,y=display(obs-calc),mode='lines',connectgaps=False,line=dict(color=DIFFERENCE,width=1),name='Observed − calculated'),row=3,col=1)
     fig.add_hline(y=0,line_width=1,line_color='#b5c8bc',row=3,col=1)
     fig.update_layout(template='plotly_white',height=570,margin=dict(l=65,r=25,t=25,b=55),legend=dict(orientation='h',y=1.14),uirevision=selected['source']+axis+str(reset))
     fig.update_yaxes(title_text='Intensity',type=intensity_scale,row=1,col=1);fig.update_yaxes(title_text='Bragg',showticklabels=False,row=2,col=1)

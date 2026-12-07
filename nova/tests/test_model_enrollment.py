@@ -40,6 +40,16 @@ def test_future_following_adds_only_new_matching_scans_not_old_unselected(tmp_pa
     assert set(module.queue_sources(c,None))=={'selected','new'}
 
 
+def test_reference_scan_is_not_enrolled_when_only_another_scan_is_selected(tmp_path,monkeypatch):
+    c,_=setup(tmp_path,monkeypatch)
+    template=c.setting('template')
+    template['existing_ids']=['unselected']
+    template['future']=False
+    c.set_setting('template',template)
+    c.set_setting('following',False)
+    assert set(module.queue_sources(c,None))=={'unselected'}
+
+
 def test_manual_model_input_is_available_only_when_explicitly_captured(tmp_path,monkeypatch):
     c,rows=setup(tmp_path,monkeypatch)
     manual=dict(rows[0][0],id='manual-model',manual_recipe_input=True)
