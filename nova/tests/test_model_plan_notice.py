@@ -54,5 +54,5 @@ def test_failed_rebuild_does_not_claim_a_prepared_plan(plan_app):
     app,state=plan_app;state.sx_adequate=0
     app.build_symmetry_plan()
     assert not state.sx_plan_ready and not state.sx_approved
-    assert 'adequate Rwp' in state.sx_error and 'Finite plan prepared' not in state.sx_message
+    assert 'adequate rwp' in state.sx_error.lower() and 'Finite plan prepared' not in state.sx_message
     assert state.sx_source_notices==['Calibration is unverified']

@@ -149,7 +149,8 @@ def test_switching_candidate_refreshes_open_model_choices_and_discards_context(t
 
     app=rapid_app(tmp_path);state=app.server.state;workspace=app._refinement_workspace
     app._symmetry_draft=None;app._model_preparations={}
-    state.sx_start_sources=[]
+    # The real app's _init_symmetry initializes the selected-scan scope.
+    state.sx_start_sources=[];state.sx_existing='selected'
     app._prepared_selection_caption=lambda: 'Selected library needs admission for this source'
     for name in ('_symmetry_start_changed','_symmetry_scan_choices','_clear_symmetry_setup_details',
                  '_refresh_symmetry_preparation_notice'):
@@ -174,6 +175,10 @@ def test_switching_candidate_refreshes_open_model_choices_and_discards_context(t
         app._symmetry_draft={'root':str(tmp_path/'previous-native-context')}
         state.sx_has_context=True
     assert len(set(selected))==2 and not workspace.state['jobs']
+    # A deliberately empty custom scope must remain empty on refresh.
+    state.sx_existing='custom';state.sx_selected_scans=[]
+    app._symmetry_scan_choices()
+    assert state.sx_selected_scans==[]
 
 
 @pytest.mark.parametrize('change',['selection','workspace'])
