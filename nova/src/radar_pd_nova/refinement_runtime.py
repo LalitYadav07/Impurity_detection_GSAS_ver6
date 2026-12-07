@@ -12,6 +12,8 @@ import subprocess
 import time
 from typing import Callable
 
+import requests
+
 from gpx_recipe.jobs import scientific_environment
 from gpx_recipe.process import run_scientific
 from gpx_recipe.execution import write_json
@@ -338,25 +340,46 @@ class GalaxyRefinementRuntime(LocalRefinementRuntime):
             write_json(acknowledged,record)
             if on_submitted:on_submitted(record)
         started=time.monotonic()
-        reported_status=None
+        reported_progress=None
         def report_progress():
-            nonlocal reported_status
-            if on_progress and job.status!=reported_status:
+            nonlocal reported_progress
+            current=(job.status,deepcopy(job.outputs))
+            if on_progress and current!=reported_progress:
                 on_progress(job.model_dump(mode='json',exclude={'inputs':{'recipe_request_b64'}}))
-                reported_status=job.status
+                reported_progress=current
+        def refresh_job():
+            try:
+                self.service.refresh_utility(job)
+            except (requests.RequestException, TimeoutError) as exc:
+                raise RuntimeUnavailable(
+                    f"Could not check Galaxy refinement job {job.galaxy_job_id or 'unknown'}. "
+                    'It may still be running. Use Retry to reconnect to the existing job; '
+                    'no new refinement was submitted.') from exc
         report_progress()
+        # A saved terminal record may predate publication of its output IDs.
+        # Refresh that same job once on recovery; never submit a replacement.
+        if resume and job.status==RunStatus.OK and not job.outputs.get('result_bundle'):
+            refresh_job()
+            report_progress()
         while job.status not in {RunStatus.OK,RunStatus.ERROR,RunStatus.CANCELLED}:
             if time.monotonic()-started>self.timeout:raise RuntimeUnavailable('Galaxy refinement is still pending; recover the existing job before retrying')
-            time.sleep(self.poll_seconds);self.service.refresh_utility(job)
+            time.sleep(self.poll_seconds);refresh_job()
             report_progress()
         if job.status==RunStatus.ERROR:
             raise GalaxyJobFailed(f"Galaxy job {job.galaxy_job_id or 'unknown'} failed: {job.message or 'The refinement worker failed'}. Inspect its Galaxy History details; no replacement was submitted.")
         if job.status==RunStatus.CANCELLED:raise RuntimeUnavailable('The Galaxy refinement job was cancelled; it is not still queued')
         bundle=job.outputs.get('result_bundle')
-        if not bundle:raise RuntimeError('Galaxy refinement completed without its result bundle')
-        archive=directory/'result.zip';self.service._download_dataset(bundle,archive)
+        if not bundle:
+            raise RuntimeUnavailable(f"Galaxy refinement job {job.galaxy_job_id or 'unknown'} finished, but its result bundle was not reported. Check the job's Galaxy History outputs, then retry recovery; no new refinement was submitted.")
+        archive=directory/'result.zip'
+        try:self.service._download_dataset(bundle,archive)
+        except (requests.RequestException, TimeoutError) as exc:
+            raise RuntimeUnavailable(f"Galaxy refinement job {job.galaxy_job_id or 'unknown'} finished, but its result bundle could not be downloaded. Check the job's History outputs and retry recovery; no new refinement was submitted.") from exc
         _extract_results_archive(archive,directory)
-        result=json.loads((directory/'response.json').read_text());verify_result_files(directory,result,action=action)
+        result=json.loads((directory/'response.json').read_text())
+        try:verify_result_files(directory,result,action=action)
+        except ValueError as exc:
+            raise RuntimeUnavailable(f"{exc}. Retry recovery of the existing Galaxy output; if the problem persists, inspect the job's History outputs. No new refinement was submitted.") from exc
         if result.get('source_sha256')!=source['source_sha256']:
             raise ValueError('Galaxy refinement result belongs to another source GPX revision')
         result['directory']=str(directory);result['galaxy_job_id']=job.galaxy_job_id

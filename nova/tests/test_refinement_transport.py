@@ -56,6 +56,49 @@ def test_transport_progress_reports_state_changes_without_resubmission_or_inline
  assert {x['galaxy_job_id'] for x in events}=={'Galaxy-job'}
 
 
+@pytest.mark.parametrize('operation',['status','download'])
+def test_interrupted_galaxy_transport_gives_safe_recovery_instruction(tmp_path,operation):
+ import requests
+ rt,service,source=runtime(tmp_path)
+ job=service.job()
+ if operation=='status':
+  job.status=RunStatus.RUNNING
+  service.refresh_utility=lambda *_:(_ for _ in ()).throw(requests.Timeout('private URL and raw diagnostic'))
+ else:
+  service._download_dataset=lambda *_:(_ for _ in ()).throw(requests.Timeout('private URL and raw diagnostic'))
+ service.job=lambda:job
+ with pytest.raises(RuntimeUnavailable) as caught:
+  rt.call('inspect',source,tmp_path/'interrupted',dispatch_key='a'*24)
+ message=str(caught.value)
+ assert 'Galaxy-job' in message and 'no new refinement was submitted' in message
+ assert 'private URL' not in message
+ assert ('reconnect to the existing job' if operation=='status' else 'retry recovery') in message
+ assert len(service.submissions)==1
+
+
+def test_completed_job_without_bundle_refreshes_its_existing_outputs_on_recovery(tmp_path):
+ rt,service,source=runtime(tmp_path)
+ job=service.job();job.outputs={}
+ checks=[]
+ def refresh(current):
+  checks.append(current.galaxy_job_id);current.outputs['result_bundle']='bundle'
+ service.refresh_utility=refresh
+ progress=[]
+ result=rt.call('inspect',source,tmp_path/'recovered',dispatch_key='a'*24,
+                resume=job.model_dump(mode='json'),on_progress=progress.append)
+ assert result['status']=='inspected' and checks==['Galaxy-job']
+ assert progress[-1]['outputs']['result_bundle']=='bundle'
+ assert not service.submissions and not service.requests
+
+
+def test_missing_completed_bundle_identifies_history_recovery_without_submitting_again(tmp_path):
+ rt,service,source=runtime(tmp_path)
+ job=service.job();job.outputs={};service.refresh_utility=lambda _:None
+ with pytest.raises(RuntimeUnavailable,match='History outputs.*retry recovery.*no new refinement'):
+  rt.call('inspect',source,tmp_path/'missing',dispatch_key='a'*24,resume=job.model_dump(mode='json'))
+ assert not service.submissions
+
+
 def test_capacity_refusal_does_not_claim_a_submitted_recipe(tmp_path,monkeypatch):
  from radar_pd_nova.native_job_admission import AdmissionUnavailable
  rt,s,source=runtime(tmp_path)
