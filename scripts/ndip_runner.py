@@ -18,6 +18,7 @@ import sys
 import tarfile
 import traceback
 import time
+import uuid
 import zipfile
 from pathlib import Path
 from typing import Any, Iterable
@@ -718,6 +719,24 @@ def _finalize_successful_stages(state: Mapping[str, Any], mode: str) -> dict[str
     return finalized
 
 
+def _read_pipeline_diagnostic(path: Path) -> dict[str, str] | None:
+    """Accept only the bounded, typed failure emitted by this pipeline run."""
+    try:
+        if not path.is_file() or path.stat().st_size > 16384:
+            return None
+        document = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError, UnicodeError):
+        return None
+    stages = {'main_phase_cif_import': 'main_phase', 'lattice_worker_pool_stopped': 'lattice_nudge'}
+    if not isinstance(document, dict) or document.get('schema') != 'radar-pd-pipeline-diagnostic/v1':
+        return None
+    code = document.get('code');stage = document.get('stage')
+    message = document.get('message');action = document.get('action')
+    if not isinstance(code, str) or stages.get(code) != stage or not all(isinstance(v, str) and 0 < len(v) <= 1500 for v in (message, action)):
+        return None
+    return {'code': code, 'stage': stage, 'message': message + ' ' + action}
+
+
 def command_analyze(args: argparse.Namespace) -> int:
     adapter_started = time.monotonic()
     usage_before = process_usage()
@@ -894,6 +913,8 @@ def command_analyze(args: argparse.Namespace) -> int:
     env["PYTHONUNBUFFERED"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(SCRIPT_DIR), env.get("PYTHONPATH", "")]))
+    diagnostic_path = work / ('pipeline-failure-' + uuid.uuid4().hex + '.json')
+    env['RADAR_PD_FAILURE_DIAGNOSTIC'] = str(diagnostic_path)
     current_stage = "analysis"
     try:
         with log_path.open("w", encoding="utf-8", errors="replace") as log_handle:
@@ -939,11 +960,19 @@ def command_analyze(args: argparse.Namespace) -> int:
     nested = run_dir / run_name
     if nested.exists() and any(nested.iterdir()):
         pipeline_run_dir = nested
-    errors = list(state.get("errors") or [])
     if input_provenance:
         atomic_write_json(pipeline_run_dir / "input_provenance.json", input_provenance)
     if return_code:
-        errors.append({"stage": "analysis", "message": f"Pipeline exited with code {return_code}"})
+        diagnostic = _read_pipeline_diagnostic(diagnostic_path)
+        if diagnostic:
+            state = update_state(state, status='failed', stage=diagnostic['stage'],
+                                 stage_status='failed', message=diagnostic['message'],
+                                 error=diagnostic['message'])
+            state['errors'][-1]['code'] = diagnostic['code']
+        else:
+            state = update_state(state, status='failed', stage='analysis', stage_status='failed',
+                                 error=f'Pipeline exited with code {return_code}. Inspect the Galaxy job log for details.')
+    errors = list(state.get("errors") or [])
     atomic_write_json(pipeline_run_dir/'Technical'/'Logs'/'runtime_resources.json', runtime)
     collection_started = time.monotonic()
     try:

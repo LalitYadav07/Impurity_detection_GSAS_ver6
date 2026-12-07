@@ -69,6 +69,7 @@ class GSASProjectManager:
         self.project: Optional[Any] = None
         self.main_histogram: Optional[Any] = None
         self.main_phase: Optional[Any] = None
+        self.last_phase_error: str = ""
         self.instrument_type: Optional[str] = None
         
     def create_project(self, overwrite: bool = True, template_gpx: Optional[str] = None) -> bool:
@@ -532,6 +533,7 @@ class GSASProjectManager:
     def add_phase_from_cif(self, cif_file: str, phasename: str = "MainPhase",
                           link_to_histogram: bool = True) -> bool:
         """Add phase from CIF file and optionally link to histogram."""
+        self.last_phase_error = ""
         if not self.project:
             raise RuntimeError("Project not initialized.")
             
@@ -544,6 +546,7 @@ class GSASProjectManager:
             return True
             
         except Exception as e:
+            self.last_phase_error = " ".join(str(e).split())[:500] or type(e).__name__
             logger.warning(f"Failed to add phase: {e}")
             traceback.print_exc()
             return False

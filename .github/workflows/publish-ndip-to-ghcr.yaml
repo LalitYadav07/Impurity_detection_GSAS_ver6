@@ -11,6 +11,7 @@ on:
       - scripts/**
       - tests/test_image_scientific_contract.py
       - tests/test_production_image_payload.py
+      - tests/test_pipeline_failure_diagnostics.py
       - tests/gpx_recipe/native_cw_capability_probe.py
       - tests/gpx_recipe/test_native_cw_capability_probe.py
       - nova/src/gpx_recipe/**
@@ -294,6 +295,17 @@ jobs:
             -v "$PWD/tests/test_production_image_payload.py:/validation/test_production_image_payload.py:ro" \
             "${IMAGE_NAME}:ndip-${GITHUB_SHA}" \
             /validation/test_production_image_payload.py --image-kind ndip
+
+      - name: Verify visible scientific failure diagnostics in the built image
+        shell: bash
+        run: |
+          docker run --rm --entrypoint sh \
+            -v "$PWD/tests/test_pipeline_failure_diagnostics.py:/validation/tests/test_pipeline_failure_diagnostics.py:ro" \
+            -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 \
+            "${IMAGE_NAME}:ndip-${GITHUB_SHA}" -c '
+          python -m pip install --quiet pytest==8.4.2 &&
+          cd /tmp &&
+          python -m pytest -q -o cache_dir=/tmp/pytest-cache /validation/tests/test_pipeline_failure_diagnostics.py'
 
       - name: Verify native TOF profile recovery in the built image
         shell: bash

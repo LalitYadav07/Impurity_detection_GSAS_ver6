@@ -18,6 +18,7 @@ from typing import List, Tuple, Dict, Optional
 from functools import lru_cache
 import threading
 import concurrent.futures
+from concurrent.futures.process import BrokenProcessPool
 import re
 import hashlib
 from pathlib import Path
@@ -26,6 +27,10 @@ from time import perf_counter
 import numpy as np
 from pymatgen.core import Structure, Lattice
 import logging
+try:
+    from .ndip_diagnostics import PipelineDiagnosticError
+except ImportError:
+    from ndip_diagnostics import PipelineDiagnosticError
 
 logger = logging.getLogger(__name__)
 
@@ -1955,37 +1960,36 @@ class LatticeNudger:
         sys.stdout.flush()
 
         results = []
-        with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as executor:
-            future_to_pid = {
-                executor.submit(
-                    self.optimize_one,
-                    pid,
-                    Q_res,
-                    R_res,
-                    reps,
-                    samples,
-                    frac_window,
-                    angle_window_deg,
-                    out_cif_dir,
-                    False,
-                    score_q_max,
-                ): pid for pid in candidates
-            }
-            
-            for future in concurrent.futures.as_completed(future_to_pid):
-                pid = future_to_pid[future]
-                try:
-                    r = future.result()
-                    results.append(r)
-                    logger.info(
-                        f"{pid}: score={r.best_score:.3f}, elapsed={r.elapsed_s:.3f}s "
-                        f"(targets={r.target_s:.3f}s, prep={r.prep_s:.3f}s, score={r.score_s:.3f}s, "
-                        f"reps={r.scored_count}/{r.candidate_count}, mode={r.scoring_mode}, "
-                        f"tie={r.score_tie_count}, dev={r.lattice_deviation:.3f}) "
-                        f"-> {os.path.basename(r.nudged_cif_path)}"
-                    )
-                except Exception as e:
-                    logger.warning(f"{pid}: failed: {e}")
+        try:
+            with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as executor:
+                future_to_pid = {
+                    executor.submit(
+                        self.optimize_one, pid, Q_res, R_res, reps, samples,
+                        frac_window, angle_window_deg, out_cif_dir, False, score_q_max,
+                    ): pid for pid in candidates
+                }
+                for future in concurrent.futures.as_completed(future_to_pid):
+                    pid = future_to_pid[future]
+                    try:
+                        r = future.result()
+                        results.append(r)
+                        logger.info(
+                            f"{pid}: score={r.best_score:.3f}, elapsed={r.elapsed_s:.3f}s "
+                            f"(targets={r.target_s:.3f}s, prep={r.prep_s:.3f}s, score={r.score_s:.3f}s, "
+                            f"reps={r.scored_count}/{r.candidate_count}, mode={r.scoring_mode}, "
+                            f"tie={r.score_tie_count}, dev={r.lattice_deviation:.3f}) "
+                            f"-> {os.path.basename(r.nudged_cif_path)}"
+                        )
+                    except BrokenProcessPool:
+                        raise
+                    except Exception as e:
+                        logger.warning(f"{pid}: failed: {e}")
+        except BrokenProcessPool as exc:
+            raise PipelineDiagnosticError(
+                code='lattice_worker_pool_stopped', stage='lattice_nudge',
+                message=f'Lattice-nudging workers stopped unexpectedly while evaluating {len(candidates)} candidates; impurity discovery did not finish.',
+                action='Inspect the Galaxy job log and available memory. If supported, use fewer parallel workers or request more memory before starting a new analysis.',
+            ) from exc
 
         results.sort(
             key=lambda r: (
