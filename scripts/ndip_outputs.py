@@ -1175,7 +1175,8 @@ def collect_outputs(
         "runtime": read_json(run_root/'Technical'/'Logs'/'runtime_resources.json') if (run_root/'Technical'/'Logs'/'runtime_resources.json').is_file() else {},
         "final_rwp": final_rwp,
         "native_convergence": convergence,
-        "scientific_status": "needs_review" if scientific_warnings else "not_assessed" if not lattice else "checks_passed",
+        "scientific_status": ("needs_review" if lattice else "not_assessed") if effective_status == "failed"
+            else "needs_review" if scientific_warnings else "not_assessed" if not lattice else "checks_passed",
         "hypotheses": hypotheses,
         "hypothesis_stage": hypothesis_stage,
         "gpx_projects": gpx_index["projects"],

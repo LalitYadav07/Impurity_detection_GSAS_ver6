@@ -54,6 +54,10 @@ from time import perf_counter
 from contextlib import contextmanager
 from collections import defaultdict
 import concurrent.futures
+try:
+    from .ndip_diagnostics import PipelineDiagnosticError, pipeline_failure_text, publish_pipeline_diagnostic
+except ImportError:
+    from ndip_diagnostics import PipelineDiagnosticError, pipeline_failure_text, publish_pipeline_diagnostic
 
 # ---------------------------
 # Optional third-party imports
@@ -1465,6 +1469,8 @@ class UnifiedPipeline:
                     if pid:
                         nudge_cache[pid] = result
                 print(f"[RESULT] [pass {pass_ix}] Nudger{suffix} -> {len(new_results)} optimized structures")
+            except PipelineDiagnosticError:
+                raise
             except Exception as e:
                 print(f"[ERROR] [pass {pass_ix}] Lattice nudging{suffix} failed: {e}")
                 traceback.print_exc()
@@ -2564,6 +2570,7 @@ class UnifiedPipeline:
         stage4_results = []
         nudge_t0 = perf_counter()
         nudge_s = 0.0
+        nudge_interrupted = False
         try:
             nudger = LatticeNudger(
                 self.db_loader,  # type: ignore[arg-type]
@@ -2586,6 +2593,9 @@ class UnifiedPipeline:
                 score_q_max=s4_cfg.get("score_q_max", 8.0),
             ) or []
             print(f"[RESULT] [pass {pass_ix}] Nudger→ {len(stage4_results)} optimized structures")
+        except PipelineDiagnosticError:
+            nudge_interrupted = True
+            raise
         except Exception as e:
             print(f"[ERROR] [pass {pass_ix}] Lattice nudging failed: {e}")
             traceback.print_exc()
@@ -2596,9 +2606,9 @@ class UnifiedPipeline:
             if self.emitter:
                 self.emitter.emit(
                     f"Pass {pass_ix}",
-                    "Lattice nudging finished",
+                    "Lattice nudging stopped before completion" if nudge_interrupted else "Lattice nudging finished",
                     progress_base + 0.28 * progress_step,
-                    metrics={"pass": pass_ix, "event": "nudging_done", "wall_s": round(nudge_s, 3)},
+                    metrics={"pass": pass_ix, "event": "nudging_failed" if nudge_interrupted else "nudging_done", "wall_s": round(nudge_s, 3)},
                 )
 
         nudge_cache: Dict[str, Any] = {
@@ -3629,7 +3639,12 @@ class UnifiedPipeline:
                         print(f"[INFO] Excluded regions: {normalized_exclusions_local}")
 
                     if not pm_local.add_phase_from_cif(cif_path, main_phase_name):
-                        raise RuntimeError(f"[{name}] Failed to add main phase from CIF: {cif_path}")
+                        detail = getattr(pm_local, 'last_phase_error', '') or 'GSAS-II did not provide a specific reason.'
+                        raise PipelineDiagnosticError(
+                            code='main_phase_cif_import', stage='main_phase',
+                            message=f"Could not import main-phase CIF {Path(cif_path).name}: {detail}",
+                            action='Review the reported CIF field or select a corrected CIF. RADAR-PD did not change its occupancies.',
+                        )
                     try:
                         phase_local = pm_local.main_phase
                         phase_local.set_HAP_refinements({"Use": True, "Scale": False}, histograms=[hist_local])
@@ -5098,8 +5113,9 @@ Examples:
                 pipe.emitter.emit("Interrupted", "Pipeline interrupted by user", 100, level="WARN")
             return False
         except Exception as e:
-            print(f"[FATAL] Dataset '{args.dataset}' failed: {e}")
+            print(f"[FATAL] Dataset '{args.dataset}' failed: {pipeline_failure_text(e)}")
             traceback.print_exc()
+            publish_pipeline_diagnostic(e)
             if pipe.manifest:
                 pipe.manifest.set_status("failed")
             if pipe.emitter:
@@ -5119,8 +5135,9 @@ Examples:
                     pipe.emitter.emit("Interrupted", "Pipeline interrupted by user", 100, level="WARN")
                 return False
             except Exception as e:
-                print(f"[ERROR] Dataset '{name}' failed: {e}")
+                print(f"[ERROR] Dataset '{name}' failed: {pipeline_failure_text(e)}")
                 traceback.print_exc()
+                publish_pipeline_diagnostic(e)
                 if pipe.manifest:
                     pipe.manifest.set_status("failed")
                     pipe.emitter.emit("Error", str(e), 100, level="ERROR")
