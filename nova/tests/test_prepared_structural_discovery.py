@@ -283,7 +283,7 @@ def test_actual_discovery_controller_uses_bridge_or_ordinary_path(setup,monkeypa
         sx_start_source='fresh',sx_kind='structural',sx_k='0,0,0',sx_parent_reference='',sx_slots=1))
     app._preparation_workspace=helper._preparation_workspace if has_library else None
     app._symmetry_draft=dict(draft,source_id='fresh',context=dict(draft['context'],phases=[dict(
-        name=app.server.state.sx_parent,setting_sha256='a'*64)]))
+        name=app.server.state.sx_parent,type='nuclear',setting_sha256='a'*64)]))
     app._model_remote=lambda:None;app._discovery_identity=lambda:'same'
     app._finish_symmetry_preparation=lambda:None
     app._refinement_schedule=lambda action,*_:asyncio.run(action)
