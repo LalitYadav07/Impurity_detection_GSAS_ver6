@@ -89,10 +89,12 @@ def test_body_timer_restores_previous_handler_without_native(monkeypatch):
 
 def test_source_manifest_matches_source_without_loading_native():
     from pnc_production_preflight import verify_sources
+    from gpx_recipe.symmetry.compiler import package_signature
     root=Path(__file__).resolve().parents[2]
     path=Path(__file__).with_name('controls')/'pnc-production-source-manifest.json'
     manifest=json.loads(path.read_text())
     assert verify_sources(manifest,Path(__file__).parent,root/'nova/src/gpx_recipe')==len(manifest['files'])
+    assert manifest['scientific_signature']==package_signature()
 
 
 def test_final_output_cap_covers_receipt_and_rejects_links(tmp_path):
