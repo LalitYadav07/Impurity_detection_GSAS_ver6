@@ -209,7 +209,7 @@ def preflight_hb2a_experiment(ipts, *, selected_sample_ids=None, selected_banks=
         'profile_source':('Official facility calibration; exact dated Ge/collimation mapping' if registry_mappings else
             'User-reviewed cycle, Ge reflection, collimation and sample-environment mapping'),
         'profile_mappings':registry_mappings,
-        'profile_error':'; '.join(errors[:5]), 'metadata_notices':latest.get('metadata_notices',[]),
+        'profile_error':'; '.join(errors[:5]), 'preflight_errors':errors, 'metadata_notices':latest.get('metadata_notices',[]),
         'quality_notices':['Nuclear phase identification does not explain magnetic-only peaks or solve magnetic order.',
             'Published profiles cover only their explicit dates and configurations; sample/environment corrections still require review.'],
         'metadata_resolution':index.inventory(runs)['metadata_resolution'],

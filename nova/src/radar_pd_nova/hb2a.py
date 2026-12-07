@@ -24,6 +24,12 @@ _PRODUCT = re.compile(r'HB2A_exp(\d+)_scan(\d+)(_autoreduced)?(_norm_time)?\.(?:
 _RAW = re.compile(r'HB2A_exp(\d+)_scan(\d+)\.dat', re.I)
 
 
+def _quoted_value(value, limit=80):
+    """Keep malformed input previews bounded and text-only."""
+    text = str(value)
+    return repr(text if len(text) <= limit else text[:limit-3] + '...')
+
+
 def proposal_root(ipts):
     value = str(ipts).upper()
     if not re.fullmatch(r'IPTS-[1-9]\d*', value):
@@ -335,19 +341,28 @@ def inspect_reduced_setup(path, *, ipts, condition_bindings=None, collimator_ove
         raise ValueError('Choose one individual HB-2A reduced XYE .dat, not a sum or raw detector file')
     data, sig = bounded_bytes(path)
     values = []
-    for line in data.decode('utf-8').splitlines():
-        if not line.strip() or line.startswith('#'):
+    for line_number, line in enumerate(data.decode('utf-8').splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith('#'):
             continue
         fields = line.split()
         if len(fields) != 3:
-            raise ValueError('Reduced HB-2A product must contain exactly 2theta, intensity, uncertainty')
-        row = tuple(map(float, fields))
-        if not all(map(math.isfinite, row)) or row[2] < 0:
-            raise ValueError('Nonfinite or negative-uncertainty reduced data')
+            raise ValueError(f'Reduced HB-2A line {line_number} has {len(fields)} columns; expected exactly 2theta, intensity, uncertainty. Review the reduced file.')
+        row = []
+        for column, value in zip(('2theta', 'intensity', 'uncertainty'), fields):
+            try:
+                number = float(value)
+            except ValueError:
+                raise ValueError(f'Reduced HB-2A line {line_number}, {column}: {_quoted_value(value)} is not numeric. Review the reduced file.') from None
+            if not math.isfinite(number):
+                raise ValueError(f'Reduced HB-2A line {line_number}, {column}: {_quoted_value(value)} is not finite. Review the reduced file.')
+            row.append(number)
+        row = tuple(row)
+        if row[2] < 0:
+            raise ValueError(f'Reduced HB-2A line {line_number}, uncertainty: {row[2]:g} is negative. Review the reduction.')
         if row[1] < 0:
-            raise ValueError('Negative CW intensities require a negative-preserving importer; XYE import would clip them')
+            raise ValueError(f'Reduced HB-2A line {line_number}, intensity: {row[1]:g} is negative. Negative CW intensities require a negative-preserving importer; XYE import would clip them.')
         if row[2] == 0 and row[1] != 0:
-            raise ValueError('Zero uncertainty with nonzero intensity requires corrected reduction')
+            raise ValueError(f'Reduced HB-2A line {line_number}, uncertainty is zero while intensity is {row[1]:g}; use a corrected reduction.')
         values.append(row)
     if not 32 <= len(values) <= 100000:
         raise ValueError('Incomplete or oversized individual HB-2A pattern')
@@ -366,7 +381,7 @@ def validate_profile(setup, path, *, acknowledged=False):
         raise ValueError('HB-2A Live currently requires one modern GSAS-II .instprm profile')
     data, _ = bounded_bytes(path)
     parameters = {}
-    for line in data.decode('utf-8').splitlines():
+    for line_number, line in enumerate(data.decode('utf-8').splitlines(), 1):
         if line.lstrip().startswith('#'):
             continue
         for term in line.split(';'):
@@ -374,28 +389,49 @@ def validate_profile(setup, path, *, acknowledged=False):
                 continue
             key, value = (v.strip() for v in term.split(':', 1))
             if key in parameters:
-                raise ValueError('Multiple/duplicate profile blocks require an explicitly selected single-bank file')
+                raise ValueError(f"Profile line {line_number}: duplicate {_quoted_value(key)}. Multiple/duplicate profile blocks require an explicitly selected single-bank file.")
             parameters[key] = value
     if parameters.get('Type') != 'PNC':
-        raise ValueError('HB-2A requires neutron constant-wavelength Type:PNC, never PNT/PXC')
-    if 'Bank' in parameters and float(parameters['Bank']) != 1:
-        raise ValueError('Provide one combined-bank CW profile with Bank:1; other labels need explicit remapping')
+        raise ValueError(f"Profile Type is {_quoted_value(parameters.get('Type', 'missing'))}. HB-2A requires neutron constant-wavelength Type:PNC, never PNT/PXC; choose the matching profile.")
+    if 'Bank' in parameters:
+        try:
+            bank = float(parameters['Bank'])
+        except ValueError:
+            raise ValueError(f"Profile Bank is {_quoted_value(parameters['Bank'])}, not a number. Provide one combined-bank CW profile with Bank:1.") from None
+        if not math.isfinite(bank) or bank != 1:
+            raise ValueError(f"Profile Bank is {_quoted_value(parameters['Bank'])}. Provide one combined-bank CW profile with Bank:1; other labels need explicit remapping.")
     required = ['Lam', 'Zero', 'U', 'V', 'W', 'X', 'Y']
-    try:
-        numeric = {key: float(parameters[key]) for key in required}
-    except (KeyError, ValueError) as exc:
-        raise ValueError('CW profile lacks finite Lam/Zero/U/V/W/X/Y parameters') from exc
-    if not all(map(math.isfinite, numeric.values())) or numeric['Lam'] <= 0:
-        raise ValueError('Invalid CW wavelength/profile coefficients')
+    missing = [key for key in required if key not in parameters]
+    if missing:
+        raise ValueError('CW profile is missing '+', '.join(missing)+'. Choose a complete reviewed HB-2A profile.')
+    numeric = {}
+    for key in required:
+        try:
+            value = float(parameters[key])
+        except ValueError:
+            raise ValueError(f"CW profile {key} is {_quoted_value(parameters[key])}, not a number. Review this coefficient in the selected profile.") from None
+        if not math.isfinite(value):
+            raise ValueError(f"CW profile {key} is {_quoted_value(parameters[key])}, not finite. Review this coefficient in the selected profile.")
+        numeric[key] = value
+    if numeric['Lam'] <= 0:
+        raise ValueError(f"CW profile Lam is {numeric['Lam']:g} Å; a positive wavelength is required. Choose the matching reviewed profile.")
     nominal = setup.metadata['nominal_wavelength_angstrom']
     if abs(numeric['Lam']/nominal - 1) > 0.01:
-        raise ValueError('Profile wavelength conflicts with the measured Ge monochromator setting')
-    # Sanity over the actual measured range, not a nominal instrument range.
-    for i in range(101):
-        theta = math.radians((setup.two_theta_min + (setup.two_theta_max-setup.two_theta_min)*i/100)/2)
-        t = math.tan(theta)
-        if numeric['U']*t*t + numeric['V']*t + numeric['W'] <= 0:
-            raise ValueError('CW Gaussian profile variance is nonpositive in the measured range')
+        raise ValueError(f"Profile Lam is {numeric['Lam']:g} Å versus {nominal:g} Å for the measured Ge{setup.metadata.get('ge_reflection', '?')} setting; the difference exceeds 1%. Choose a reviewed matching profile.")
+    # The variance is quadratic in tan(theta); its endpoints and any interior
+    # minimum give the exact minimum over the actual measured range.
+    lower,upper=(math.tan(math.radians(x/2)) for x in (setup.two_theta_min,setup.two_theta_max))
+    points=[lower,upper]
+    if numeric['U'] > 0:
+        vertex=-numeric['V']/(2*numeric['U'])
+        if lower < vertex < upper:points.append(vertex)
+    evaluated=[(x,numeric['U']*x*x+numeric['V']*x+numeric['W']) for x in points]
+    if any(not math.isfinite(value) for _,value in evaluated):
+        raise ValueError('CW Gaussian profile variance is not finite over the measured 2theta range. Review U, V and W or choose a matching profile.')
+    t,variance=min(evaluated,key=lambda row:row[1])
+    if variance <= 0:
+        angle=2*math.degrees(math.atan(t))
+        raise ValueError(f'CW Gaussian profile variance is nonpositive ({variance:.5g}) at 2theta {angle:.5g}° within the measured range {setup.two_theta_min:g}–{setup.two_theta_max:g}°. Review U, V and W or choose a matching profile.')
     return {'profile_sha256': sha256(data).hexdigest(), 'wavelength_angstrom': numeric['Lam'],
         'instrument_type': 'PNC', 'profile_acceptance': 'user-reviewed mapping; not independently calibrated',
         'parameters': numeric}

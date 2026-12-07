@@ -406,6 +406,57 @@ def test_profile_review_type_wavelength_duplicates_and_physical_range(archive,pr
     assert hb2a.validate_profile(setup,profile,acknowledged=True)['wavelength_angstrom']==2.4063
 
 
+def test_profile_errors_name_the_key_value_and_matching_wavelength(archive,profile):
+    data,_=add(archive);setup=hb2a.inspect_reduced_setup(data,ipts='IPTS-1')
+    original=profile.read_text()
+    for before,after,expected in [
+        ('Bank:1','Bank:abc',r"Bank is 'abc'.*Bank:1"),
+        ('U:800','U:not-a-number',r"profile U is 'not-a-number'.*not a number"),
+        ('V:-440','V:nan',r"profile V is 'nan'.*not finite"),
+        ('Lam:2.4063','Lam:1.54',r'Lam is 1.54 Å versus .*Ge113.*1%'),
+        ('W:240\n','',r'profile is missing W'),
+        ('Bank:1','Bank:1\nBank:2',r"duplicate 'Bank'"),
+    ]:
+        profile.write_text(original.replace(before,after))
+        with pytest.raises(ValueError,match=expected):
+            hb2a.validate_profile(setup,profile,acknowledged=True)
+    profile.write_text(original)
+
+
+def test_profile_rejects_a_narrow_negative_variance_between_sample_points(archive,profile):
+    import math
+    data,_=add(archive);setup=hb2a.inspect_reduced_setup(data,ipts='IPTS-1')
+    # Halfway between the old 101 samples, so neither adjacent sample sees
+    # this narrow negative interval. The continuous quadratic does.
+    angle=setup.two_theta_min+(setup.two_theta_max-setup.two_theta_min)*50.5/100
+    t=math.tan(math.radians(angle/2))
+    profile.write_text(profile.read_text().replace('U:800', 'U:1').replace('V:-440',f'V:{-2*t:.17g}').replace('W:240',f'W:{t*t-1e-10:.17g}'))
+    with pytest.raises(ValueError,match='variance is nonpositive.*2theta.*Review U, V and W'):
+        hb2a.validate_profile(setup,profile,acknowledged=True)
+
+
+def test_reduced_data_error_names_file_line_and_column(archive):
+    data,_=add(archive)
+    data.write_text('# synthetic header\n5.0 not-a-number 1.0\n')
+    with pytest.raises(ValueError,match=r"line 2, intensity: 'not-a-number'.*not numeric"):
+        hb2a.inspect_reduced_setup(data,ipts='IPTS-1')
+    data.write_text('5.0 '+('x'*5000)+' 1.0\n')
+    with pytest.raises(ValueError) as caught:
+        hb2a.inspect_reduced_setup(data,ipts='IPTS-1')
+    assert len(str(caught.value)) < 200 and '...' in str(caught.value)
+
+
+def test_preflight_retains_every_affected_scan_in_addition_to_summary(archive,profile):
+    for scan in range(1,8):
+        data,_=add(archive,scan=scan)
+        data.write_text('5.0 invalid 1.0\n')
+    result=preflight_hb2a_experiment('IPTS-1',profile_path=profile,profile_acknowledged=True)
+    assert not result['ready'] and len(result['preflight_errors'])==7
+    assert all('line 1, intensity' in row for row in result['preflight_errors'])
+    assert 'SCAN0007' in result['preflight_errors'][-1]
+    assert 'SCAN0007' not in result['profile_error']
+
+
 def test_staging_preserves_numeric_bytes_masks_and_revision_boundary(archive,profile,tmp_path):
     data,raw=add(archive);data.write_text(xye(masked=True))
     setup=hb2a.inspect_reduced_setup(data,ipts='IPTS-1')

@@ -37,6 +37,22 @@ def test_live_cw_draft_profile_check_and_saved_recipe_are_independent(live,archi
     assert settings.definition().facility=='HFIR'
 
 
+def test_hb2a_ui_receives_all_per_scan_preflight_errors(live,archive,profile):
+    for scan in range(1,8):
+        data,raw=add(archive,scan=scan)
+        raw.write_text(raw.read_text() + '# sample_id = synthetic-cw\n')
+        data.write_text('5.0 invalid 1.0\n')
+    state=live.server.state;state.live_beamline='HB2A';state.flush()
+    state.powgen_ipts='1';state.powgen_processing_scope='all';state.powgen_backfill_mode='all'
+    state.powgen_instrument_source='computer';state.powgen_instrument_path=str(profile)
+    state.hb2a_profile_acknowledged=True;state.flush()
+    live._powgen_sample_index=lambda _:Hb2aSampleIndex('IPTS-1')
+    assert not asyncio.run(live.check_powgen_experiment())
+    assert len(state.powgen_preflight_errors)==7, (state.powgen_preflight_message,state.error_message)
+    assert 'SCAN0007' in state.powgen_preflight_errors[-1]
+    assert 'line 1, intensity' in state.powgen_preflight_errors[-1]
+
+
 def test_changing_ipts_clears_all_reviewed_bindings_and_profile_ack(live):
     state=live.server.state;state.live_beamline='HB2A';state.flush()
     live._live_beamline_changed()
