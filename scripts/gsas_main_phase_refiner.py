@@ -27,6 +27,36 @@ from gsas_cif_import import add_verified_phase
 logger = logging.getLogger(__name__)
 
 
+class BackgroundRefinementFlagError(RuntimeError):
+    """Raised when GSAS-II does not retain a requested background flag."""
+
+
+def _set_background_refinement_verified(histogram: Any, refine: bool) -> None:
+    requested = bool(refine)
+    state = "enabled" if requested else "disabled"
+    histogram_name = getattr(histogram, "name", "selected histogram")
+    try:
+        histogram.set_refinements({"Background": {"refine": requested}})
+        actual = histogram.getHistEntryValue(["Background"])
+        if (
+            not isinstance(actual, (list, tuple))
+            or not actual
+            or not isinstance(actual[0], (list, tuple))
+            or len(actual[0]) < 2
+            or not isinstance(actual[0][1], (bool, np.bool_))
+        ):
+            raise ValueError("GSAS-II returned a malformed Background refine flag")
+        if bool(actual[0][1]) != requested:
+            raise ValueError(
+                f"GSAS-II retained refine={bool(actual[0][1])}, expected refine={requested}"
+            )
+    except Exception as exc:
+        raise BackgroundRefinementFlagError(
+            f"Could not set background refinement for histogram {histogram_name} "
+            f"to {state}: {exc}"
+        ) from exc
+
+
 def phase_display_label(phase_id: Any, label: Any = None) -> str:
     """Return a concise scientific label while retaining ``phase_id`` as the data key."""
 
@@ -2587,10 +2617,7 @@ def joint_refine_polish(
         return hist, main
 
     def _set_bg(hist, on: bool) -> None:
-        try:
-            hist.set_refinements({'Background': {'refine': bool(on)}})
-        except Exception:
-            pass
+        _set_background_refinement_verified(hist, on)
 
     def _hold_sample_scale(hist) -> None:
         """Fix histogram/sample scale so phase HAP scales carry mixture weights."""
@@ -2734,6 +2761,11 @@ def joint_refine_polish(
                 return False
             logger.info(f"[polish] Regenerated .lst OK (GOF={gof:.3f}) for {Path(gpx_path).name}")
             return True
+        except BackgroundRefinementFlagError:
+            # The short listing regeneration may have saved its configuration
+            # before a second readback failed. Keep the last accepted project.
+            _clone(str(checkpoint), gpx_path)
+            raise
         except Exception as e:
             logger.warning(f"[polish] Failed to regenerate .lst: {e}")
             return False
@@ -2971,6 +3003,8 @@ def joint_refine_polish(
             print(f"[polish] {label}: success (GOF={gof:.3f}).")
             return True, quality_results, quality_rwp
 
+        except BackgroundRefinementFlagError:
+            raise
         except Exception as exc:
             _trace(
                 "cell_trial_exception",
@@ -3065,6 +3099,11 @@ def joint_refine_polish(
             _save(proj, out_gpx)
             _refine(proj, refine_background)
             _save(proj, out_gpx)
+        except BackgroundRefinementFlagError:
+            # A later enable/readback can fail after the working GPX was saved;
+            # restore the previous accepted project before reporting failure.
+            _clone(str(checkpoint), out_gpx)
+            raise
         except Exception as e:
             print(f"[polish] Stabilization exception: {e}. Reverting to base.")
             _clone(str(checkpoint), out_gpx)
