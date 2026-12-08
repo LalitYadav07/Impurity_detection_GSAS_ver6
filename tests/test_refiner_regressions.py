@@ -49,8 +49,19 @@ def test_candidate_cell_rejects_drift_and_worse_scores():
 class _FakeProject:
     def __init__(self, behavior):
         self.behavior = list(behavior)
-        self.data = {"Controls": {"data": {"max cyc": 5}}}
+        self.data = {
+            "Controls": {"data": {"max cyc": 5}},
+            "background_refine": True,
+        }
         self.refine_calls = 0
+        self.phase = _FakePhase()
+        self.histogram = _FakeHistogram(self)
+
+    def histograms(self):
+        return [self.histogram]
+
+    def phases(self):
+        return [self.phase]
 
     def refine(self):
         action = self.behavior[self.refine_calls]
@@ -59,6 +70,22 @@ class _FakeProject:
             raise action
         if action:
             print(action)
+
+
+class _FakePhase:
+    name = "Synthetic phase"
+
+
+class _FakeHistogram:
+    name = "PWDR synthetic fallback"
+
+    def __init__(self, project):
+        self.project = project
+
+    def getHistEntryValue(self, path):
+        if path == ["Background"]:
+            return [["chebyschev-1", self.project.data["background_refine"], 1, 0.0], {}]
+        raise KeyError(path)
 
 
 def test_background_configuration_failure_stops_refinement():
@@ -153,6 +180,8 @@ class RefineStageCellTests(unittest.TestCase):
     def _make_refiner(self, project):
         refiner = GSASMainPhaseRefiner.__new__(GSASMainPhaseRefiner)
         refiner.project = project
+        refiner.histogram = project.histogram
+        refiner.phase = project.phase
         refiner._enable_scale_refinement = MagicMock()
         refiner._enable_background_refinement = MagicMock()
         refiner._enable_cell_refinement = MagicMock()

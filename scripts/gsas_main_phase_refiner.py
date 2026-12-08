@@ -31,30 +31,48 @@ class BackgroundRefinementFlagError(RuntimeError):
     """Raised when GSAS-II does not retain a requested background flag."""
 
 
+def _background_flag_context(histogram: Any, requested: bool) -> str:
+    histogram_name = getattr(histogram, "name", "selected histogram")
+    verb = "enable" if requested else "disable"
+    state = "enabled" if requested else "disabled"
+    return f"Could not {verb} background refinement for histogram {histogram_name} to {state}"
+
+
+def _read_background_refinement_flag(histogram: Any) -> bool:
+    actual = histogram.getHistEntryValue(["Background"])
+    if (
+        not isinstance(actual, (list, tuple))
+        or not actual
+        or not isinstance(actual[0], (list, tuple))
+        or len(actual[0]) < 2
+        or not isinstance(actual[0][1], (bool, np.bool_))
+    ):
+        raise ValueError("GSAS-II returned a malformed Background refine flag")
+    return bool(actual[0][1])
+
+
+def _verify_background_refinement_flag(histogram: Any, refine: bool) -> None:
+    requested = bool(refine)
+    try:
+        actual = _read_background_refinement_flag(histogram)
+    except Exception as exc:
+        raise BackgroundRefinementFlagError(f"{_background_flag_context(histogram, requested)}: {exc}") from exc
+    if actual != requested:
+        verb = "enable" if requested else "disable"
+        raise BackgroundRefinementFlagError(
+            f"{_background_flag_context(histogram, requested)}: "
+            f"GSAS-II did not {verb} the requested flag; retained refine={actual}, "
+            f"expected refine={requested}"
+        )
+
+
 def _set_background_refinement_verified(histogram: Any, refine: bool) -> None:
     requested = bool(refine)
-    state = "enabled" if requested else "disabled"
-    histogram_name = getattr(histogram, "name", "selected histogram")
     try:
         histogram.set_refinements({"Background": {"refine": requested}})
-        actual = histogram.getHistEntryValue(["Background"])
-        if (
-            not isinstance(actual, (list, tuple))
-            or not actual
-            or not isinstance(actual[0], (list, tuple))
-            or len(actual[0]) < 2
-            or not isinstance(actual[0][1], (bool, np.bool_))
-        ):
-            raise ValueError("GSAS-II returned a malformed Background refine flag")
-        if bool(actual[0][1]) != requested:
-            raise ValueError(
-                f"GSAS-II retained refine={bool(actual[0][1])}, expected refine={requested}"
-            )
     except Exception as exc:
-        raise BackgroundRefinementFlagError(
-            f"Could not set background refinement for histogram {histogram_name} "
-            f"to {state}: {exc}"
-        ) from exc
+        raise BackgroundRefinementFlagError(f"{_background_flag_context(histogram, requested)}: {exc}") from exc
+    _verify_background_refinement_flag(histogram, requested)
 
 
 def phase_display_label(phase_id: Any, label: Any = None) -> str:
@@ -746,11 +764,12 @@ class GSASMainPhaseRefiner:
         phase_name = self.phase.name if checkpoint is not None else None
 
         def restore_checkpoint():
-            if checkpoint is not None:
-                self.project.data.clear()
-                self.project.data.update(deepcopy(checkpoint))
-                self.histogram = self.project.histograms()[0]
-                self.phase = next(p for p in self.project.phases() if p.name == phase_name)
+            if checkpoint is None:
+                raise RuntimeError("The pre-cell checkpoint is unavailable")
+            self.project.data.clear()
+            self.project.data.update(deepcopy(checkpoint))
+            self.histogram = self.project.histograms()[0]
+            self.phase = next(p for p in self.project.phases() if p.name == phase_name)
 
         last_exc: Optional[Exception] = None
 
@@ -825,6 +844,21 @@ class GSASMainPhaseRefiner:
         if orig_max_cyc is not None:
             self._set_max_cyc(orig_max_cyc)
 
+        if isinstance(last_exc, BackgroundRefinementFlagError):
+            try:
+                restore_checkpoint()
+                checkpoint_note = "restored the pre-cell checkpoint"
+            except Exception as restore_exc:
+                checkpoint_note = f"could not restore the pre-cell checkpoint: {restore_exc}"
+            return RefinementResults(
+                success=False, rwp=999.0, chi2=999.0, scale=1.0,
+                background_params={}, cell_params={}, convergence_cycles=0,
+                error_message=(
+                    "Cell refinement stopped because the background refinement flag "
+                    f"could not be verified; {checkpoint_note}: {last_exc}"
+                ),
+            )
+
         logger.warning(
             f"Cell refinement failed after {attempt + 1} attempts, "
             f"falling back to Scale+Background only. Last error: {last_exc}"
@@ -832,6 +866,7 @@ class GSASMainPhaseRefiner:
         self._disable_cell_refinement()
         try:
                 restore_checkpoint()
+                _verify_background_refinement_flag(self.histogram, True)
                 if cell_before is not None:
                     self._write_cell_to_data(cell_before, perturb_pct=0.0, seed=1)
                 self._disable_cell_refinement()
@@ -839,6 +874,15 @@ class GSASMainPhaseRefiner:
                 results = self._extract_refinement_results("Scale+Background")
                 results.error_message = f"Cell refinement failed: {last_exc}"
                 return results
+        except BackgroundRefinementFlagError as e2:
+            return RefinementResults(
+                success=False, rwp=999.0, chi2=999.0, scale=1.0,
+                background_params={}, cell_params={}, convergence_cycles=0,
+                error_message=(
+                    "Cell refinement failed; the restored checkpoint's background refinement "
+                    f"could not be verified as enabled, so Scale+Background recovery was skipped: {e2}"
+                ),
+            )
         except Exception as e2:
             traceback.print_exc()
             return RefinementResults(
@@ -1102,21 +1146,11 @@ class GSASMainPhaseRefiner:
 
     def _enable_background_refinement(self):
         """Enable background refinement."""
-        try:
-            self.histogram.set_refinements({'Background': {'refine': True}})
-            actual = self.histogram.getHistEntryValue(['Background'])
-            if not isinstance(actual, list) or not actual or not actual[0][1]:
-                raise ValueError('GSAS-II did not enable the background refinement flag')
-        except Exception as e:
-            histogram = getattr(self.histogram, 'name', 'selected histogram')
-            raise RuntimeError(f"Could not enable background refinement for {histogram}: {e}") from e
+        _set_background_refinement_verified(self.histogram, True)
 
     def _disable_background_refinement(self):
         """Disable background refinement."""
-        try:
-            self.histogram.set_refinements({'Background': {'refine': False}})
-        except Exception as e:
-            logger.warning(f"Warning: Could not disable background refinement: {e}")
+        _set_background_refinement_verified(self.histogram, False)
 
     def _enable_cell_refinement(self):
         """Enable cell parameter refinement."""
