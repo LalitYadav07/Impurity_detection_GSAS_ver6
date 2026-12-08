@@ -346,6 +346,64 @@ def test_repeated_clicks_have_one_action_owner_before_the_first_await(app):
     assert calls==['once'] and not app.server.state.prep_busy
 
 
+def test_unknown_unlisted_preparation_error_after_acceptance_does_not_resubmit_or_leak_details(app,caplog):
+    application,_,_,service=app;s=application.server.state
+    title='Unlisted future preparation action'
+    private_detail='/private/input.cif?token=do-not-display'
+    async def accepted_then_fail():
+        service.submissions.append('accepted-job-1')
+        raise RuntimeError(private_detail)
+    with caplog.at_level('WARNING',logger=module.__name__):
+        asyncio.run(application._prep_perform(accepted_then_fail(),title))
+    assert not s.prep_busy and s.prep_tab=='new'
+    assert 'RuntimeError' in s.prep_error
+    assert 'Submission status: unknown' in s.prep_error
+    assert 'This error handler did not retry the operation' in s.prep_error
+    assert 'Libraries and recovery' in s.prep_error
+    assert private_detail not in s.prep_error and private_detail not in caplog.text
+    assert service.submissions==['accepted-job-1']
+    reference=s.prep_error.split('Reference ',1)[1].split('.',1)[0]
+    assert application._prep_error_diagnostics[reference]==dict(
+        operation='unrecognized preparation action',exception_type='RuntimeError',submission_status='unknown')
+    assert f'reference={reference}' in caplog.text
+    assert 'operation=unrecognized preparation action' in caplog.text
+    assert 'exception_class=RuntimeError' in caplog.text
+
+
+@pytest.mark.parametrize(('exception_type','guidance'),[
+    (TimeoutError,'The operation timed out; its outcome may be unknown.'),
+    (PermissionError,'Access was denied. Check access to the required input or preparation workspace.'),
+    (FileNotFoundError,'A required file was not found. Recheck the selected input, workspace, or History item.'),
+])
+def test_preparation_exception_categories_give_safe_guidance_without_changing_unknown_status(
+        app,caplog,exception_type,guidance):
+    application,_,_,service=app;s=application.server.state
+    sensitive='/private/input.cif?token=do-not-display'
+    async def fail():raise exception_type(sensitive)
+    with caplog.at_level('WARNING',logger=module.__name__):
+        asyncio.run(application._prep_perform(fail(),'Unlisted future preparation action'))
+    assert guidance in s.prep_error
+    assert 'Submission status: unknown' in s.prep_error
+    assert 'This error handler did not retry the operation' in s.prep_error
+    assert sensitive not in s.prep_error and sensitive not in caplog.text
+    assert f'exception_class={exception_type.__name__}' in caplog.text
+    assert not service.submissions
+
+
+def test_read_only_preparation_error_keeps_current_tab_and_reports_no_job_submission(app,caplog):
+    application,_,_,service=app;s=application.server.state;s.prep_tab='new'
+    private_detail='/private/input.cif?token=do-not-display'
+    async def fail():raise RuntimeError(private_detail)
+    with caplog.at_level('WARNING',logger=module.__name__):
+        asyncio.run(application._prep_perform(fail(),'Finding saved preparation in this History'))
+    assert not s.prep_busy and s.prep_tab=='new'
+    assert 'Submission status: not submitted by this read-only action' in s.prep_error
+    assert 'This error handler did not retry the operation' in s.prep_error
+    assert 'Finding saved preparation in this History' in caplog.text
+    assert private_detail not in s.prep_error and private_detail not in caplog.text
+    assert not service.submissions
+
+
 @pytest.mark.parametrize('count',[0,1,2])
 def test_saved_preparation_search_finishes_with_count_and_next_action(app,monkeypatch,count):
     application,store,_,service=app;s=application.server.state

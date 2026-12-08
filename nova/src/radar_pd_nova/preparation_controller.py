@@ -5,6 +5,7 @@ import asyncio
 import copy
 import hashlib
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -31,6 +32,27 @@ from .checkpoint_uploads import CheckpointUploadPending
 
 PREPARATION_PROGRESS_SECONDS = 1.0
 
+_PREP_LOG = logging.getLogger(__name__)
+
+# Only these actions are proven read-only with respect to preparation-job
+# submission. Every other title, including future actions, remains unknown.
+_PREP_READ_ONLY_ACTIONS = frozenset({
+    'Reading the saved training record',
+    'Finding saved preparation in this History',
+})
+_PREP_KNOWN_ACTION_TITLES = _PREP_READ_ONLY_ACTIONS | frozenset({
+    'Inspecting the parent and bank profiles',
+    'Inspecting the library’s captured parent and profiles',
+    'Discovering the declared model families',
+    'Capturing and starting the selected preparation',
+    'Pausing new preparation work',
+    'Resuming pending preparation',
+    'Retrying the selected failed entry',
+    'Recovering the original preparation jobs and artifacts',
+    'Importing a checked portable preparation library',
+    'Saving the portable library to History',
+})
+
 
 def finite_number(value,*,integer=False):
     if isinstance(value,bool):raise ValueError('Use a finite number')
@@ -54,6 +76,7 @@ def download_url(base,dataset):
 class PreparationMixin:
     def _init_preparation(self):
         self._preparation_workspace=None;self._prep_driver=None;self._prep_tasks=set();self._prep_stopping=False
+        self._prep_error_diagnostics={}
         self._prep_banks={};self._prep_bank_names={};self._prep_queue_errors={};self._prep_recovering=set()
         self._prep_context=None;self._prep_catalogs=[];self._prep_discovered_identity=None
         self._prep_site_inputs={};self._prep_loaded_reference='';self._prep_return=None
@@ -132,7 +155,36 @@ class PreparationMixin:
         s=self.server.state;s.prep_busy=True;s.prep_operation=title;s.prep_error='';s.prep_message=title;s.flush()
         try:await coroutine
         except ValueError as exc:s.prep_error=str(exc)
-        except Exception as exc:s.prep_error=title+' could not finish ('+type(exc).__name__+'). The status of any submitted job is not confirmed. Check the existing Galaxy History record and saved outputs before retrying.'
+        except Exception as exc:
+            reference=uuid.uuid4().hex[:10].upper()
+            read_only=title in _PREP_READ_ONLY_ACTIONS
+            submission_status=('not submitted by this read-only action' if read_only else 'unknown')
+            operation=title if title in _PREP_KNOWN_ACTION_TITLES else 'unrecognized preparation action'
+            exception_class=type(exc).__name__
+            if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,79}',exception_class):exception_class='Exception'
+            if isinstance(exc,TimeoutError):
+                cause_guidance='The operation timed out; its outcome may be unknown.'
+            elif isinstance(exc,PermissionError):
+                cause_guidance='Access was denied. Check access to the required input or preparation workspace.'
+            elif isinstance(exc,FileNotFoundError):
+                cause_guidance='A required file was not found. Recheck the selected input, workspace, or History item.'
+            else:
+                cause_guidance='The operation stopped after an unexpected application error.'
+            self._prep_error_diagnostics[reference]=dict(operation=operation,
+                exception_type=exception_class,submission_status=submission_status)
+            # Keep a small, session-local correlation index without exception
+            # text, which can contain private paths, URLs or credentials.
+            while len(self._prep_error_diagnostics)>32:
+                self._prep_error_diagnostics.pop(next(iter(self._prep_error_diagnostics)))
+            # Log only bounded identifiers and classes. Deliberately omit the
+            # exception message and traceback, which may contain private data.
+            _PREP_LOG.warning('preparation_action_failed reference=%s operation=%s exception_class=%s',
+                reference,operation,exception_class)
+            recovery=('Open Libraries and recovery to reconcile the existing queue and History before retrying.'
+                if not read_only else 'If an existing preparation record is relevant, inspect it in Libraries and recovery.')
+            s.prep_error=(operation+': '+cause_guidance+' ('+exception_class+'). Reference '+reference+
+                '. Submission status: '+submission_status+
+                '. This error handler did not retry the operation. '+recovery)
         finally:s.prep_busy=False;s.prep_operation='';s.flush()
 
     def open_preparation_workspace(self,**_):
