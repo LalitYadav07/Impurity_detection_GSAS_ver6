@@ -5,6 +5,8 @@ import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import pytest
+
 from radar_pd_nova.app import RadarPdNovaApp
 
 
@@ -54,6 +56,66 @@ def test_cancelled_utility_wait_cannot_submit_later():
         assert await asyncio.to_thread(stopped.wait,1)
     asyncio.run(scenario())
     assert not posted
+
+
+def test_unacknowledged_utility_submission_is_unknown_and_cannot_be_retried():
+    from radar_pd_nova.models import RunStatus
+    registered=[]
+    def submit(**_):
+        raise TimeoutError('POST timed out at https://example.test/job?api_key=private-token Bearer another-secret')
+    state=SimpleNamespace(error_message='',notice='',flush=lambda:None)
+    app=SimpleNamespace(service=SimpleNamespace(submit_utility=submit,galaxy_url='https://example.test'),
+        server=SimpleNamespace(state=state),utility_actions={},records={},
+        _absolute_launch_url=lambda url:url)
+    def register(action):
+        registered.append(action);app.utility_actions[action.uid]=action
+    app._register_utility=register
+    assert asyncio.run(RadarPdNovaApp._submit_utility_action(app,tool_id='desktop',name='Desktop',inputs={})) is None
+    action=registered[-1]
+    assert action.status==RunStatus.ERROR and action.observation_uncertain and not action.galaxy_job_id
+    assert 'may exist' in state.error_message
+    assert 'private-token' not in state.error_message and 'another-secret' not in state.error_message
+    row=RadarPdNovaApp._activity_row(app,action)
+    assert row['status']=='Submission unknown' and not row['can_retry']
+    app._schedule_utility=lambda *_:pytest.fail('Unknown submissions must not be posted again')
+    RadarPdNovaApp.retry_utility(app,action.uid)
+    assert 'no new job was submitted' in state.notice
+
+
+def test_lost_utility_monitoring_keeps_acknowledged_job_and_disables_retry():
+    from radar_pd_nova.models import RunStatus, UtilityActionRecord
+    action=UtilityActionRecord(uid='utility-1',tool_id='desktop',name='Desktop',
+        galaxy_job_id='known-job',status=RunStatus.RUNNING)
+    registered=[]
+    async def monitor(_):raise OSError('Connection lost')
+    state=SimpleNamespace(error_message='',notice='',flush=lambda:None)
+    app=SimpleNamespace(service=SimpleNamespace(submit_utility=lambda **_:action,galaxy_url='https://example.test'),
+        server=SimpleNamespace(state=state),utility_actions={},records={},_monitor_utility=monitor,
+        _absolute_launch_url=lambda url:url)
+    def register(item):registered.append(item);app.utility_actions[item.uid]=item
+    app._register_utility=register
+    assert asyncio.run(RadarPdNovaApp._submit_utility_action(app,tool_id='desktop',name='Desktop',inputs={})) is None
+    assert registered[-1] is action and action.galaxy_job_id=='known-job'
+    assert action.status==RunStatus.RUNNING and action.observation_uncertain
+    assert 'known-job' in action.message and 'status is unknown' in action.message
+    row=RadarPdNovaApp._activity_row(app,action)
+    assert 'last observed Running' in row['status'] and not row['can_retry']
+    app._schedule_utility=lambda *_:pytest.fail('An unobserved job must not be posted again')
+    RadarPdNovaApp.retry_utility(app,action.uid)
+
+
+def test_observed_terminal_utility_failure_still_allows_explicit_retry():
+    from radar_pd_nova.models import RunStatus, UtilityActionRecord
+    action=UtilityActionRecord(uid='utility-1',tool_id='desktop',name='Desktop',
+        galaxy_job_id='failed-job',status=RunStatus.ERROR)
+    scheduled=[]
+    async def submit(**_):pass
+    def schedule(coroutine,name):
+        coroutine.close();scheduled.append(name)
+    app=SimpleNamespace(utility_actions={action.uid:action},_submit_utility_action=submit,
+        _schedule_utility=schedule)
+    RadarPdNovaApp.retry_utility(app,action.uid)
+    assert scheduled==['radar-retry-tility-1']
 
 
 def test_clear_workspace_releases_run_memory_and_disarms_future_work():

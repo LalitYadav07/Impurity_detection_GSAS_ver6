@@ -450,7 +450,7 @@ class StructuralLiveMixin:
                 action=await self._submit_utility_action(tool_id=GSASII_INTERACTIVE_TOOL_ID,
                     name='Review structural point fit '+row['name']+' · revision '+str(row['revision']),
                     inputs={'project_source|source_kind':'single','project_source|gpx_project':{'dataset_id':dataset}})
-                if action is None:raise ValueError('Galaxy did not accept the selected structural desktop')
+                if action is None:raise ValueError(s.error_message or 'Galaxy did not confirm the selected structural desktop. Check Galaxy History before trying again; the session may exist.')
             except Exception as exc:
                 s.gsasii_session_status='error';s.gsasii_status_message=str(exc)
                 s.webmon_structural_message='GSAS-II handoff unavailable: '+str(exc);s.flush()

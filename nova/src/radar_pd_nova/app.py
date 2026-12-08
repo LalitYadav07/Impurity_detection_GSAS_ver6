@@ -3884,7 +3884,7 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
                             )
                             vuetify.VBtn(
                                 "Retry",
-                                v_if="activity.status === 'Error'",
+                                v_if="activity.can_retry",
                                 click=(self.retry_utility, "[activity.uid]"),
                                 size="x-small",
                                 variant="text",
@@ -8970,7 +8970,7 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
             return f"{self.service.galaxy_url}{launch_url}"
         return launch_url
 
-    def _activity_row(self, action: UtilityActionRecord) -> dict[str, str]:
+    def _activity_row(self, action: UtilityActionRecord) -> dict[str, Any]:
         run = self.records.get(action.associated_run_uid or "")
         launch_url = self._absolute_launch_url(action.outputs.get("launch_url", ""))
         if not launch_url and action.status == RunStatus.OK:
@@ -8993,11 +8993,15 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
         return {
             "uid": action.uid,
             "name": action.name,
-            "status": action.status.value.title(),
+            "status": (('Status unknown · last observed ' + action.status.value.title())
+                       if action.galaxy_job_id else 'Submission unknown')
+                      if action.observation_uncertain else action.status.value.title(),
             "run_name": run.name if run else "",
             "job_id": (action.galaxy_job_id or "pending")[:8],
             "message": action.message,
             "launch_url": launch_url,
+            "can_retry": bool(action.status == RunStatus.ERROR and action.galaxy_job_id
+                              and not action.observation_uncertain),
         }
 
     def _sync_activities(self) -> None:
@@ -9030,6 +9034,7 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
         library_context: dict[str, Any] | None = None,
     ) -> UtilityActionRecord | None:
         cancel_event = threading.Event()
+        action = None
         try:
             action = await asyncio.to_thread(
                 self.service.submit_utility,
@@ -9050,17 +9055,24 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
             cancel_event.set()
             raise
         except Exception as exc:
-            failed = UtilityActionRecord(
-                uid=f"utility-{uuid.uuid4().hex}",
-                tool_id=tool_id,
-                name=name,
-                associated_run_uid=associated_run_uid,
-                inputs=inputs,
-                status=RunStatus.ERROR,
-                message=str(exc),
-            )
-            self._register_utility(failed)
-            self.server.state.error_message = f"{name} failed: {exc}"
+            from .galaxy_service import _redact_runner_secrets
+            detail = ' '.join(_redact_runner_secrets(str(exc)).split())[:300]
+            detail = re.sub(r'(?i)(\bbearer\s+)[^\s,;]+', r'\1[redacted]', detail)
+            if action is None:
+                action = UtilityActionRecord(
+                    uid=f"utility-{uuid.uuid4().hex}", tool_id=tool_id, name=name,
+                    associated_run_uid=associated_run_uid, inputs=inputs,
+                    status=RunStatus.ERROR, observation_uncertain=True,
+                )
+                message = ('Galaxy did not confirm the submission. The job may exist; '
+                           'check Galaxy History before trying again.')
+            else:
+                action.observation_uncertain = True
+                message = (f"Monitoring stopped for Galaxy job {action.galaxy_job_id or 'unknown'}. "
+                           'Its status is unknown; check the existing job in Galaxy History before trying again.')
+            action.message = message + (f' Details: {detail}' if detail else '')
+            self._register_utility(action)
+            self.server.state.error_message = action.message
             return None
 
     async def _monitor_utility(self, action: UtilityActionRecord) -> None:
@@ -9692,7 +9704,8 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
             )
             if action is None:
                 state.gsasii_session_status = "error"
-                state.gsasii_status_message = "Galaxy did not accept the GSAS-II launch request."
+                state.gsasii_status_message = (state.error_message or
+                    "Galaxy did not confirm the GSAS-II launch. Check Galaxy History before trying again; the session may exist.")
                 state.flush()
 
         self._schedule_utility(launch(), "radar-gsasii-interactive")
@@ -9746,6 +9759,12 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
     def retry_utility(self, uid: str | None = None, **_: Any) -> None:
         action = self.utility_actions.get(str(uid or ""))
         if action is None:
+            return
+        if (action.status != RunStatus.ERROR or not action.galaxy_job_id
+                or action.observation_uncertain):
+            self.server.state.notice = ('This action may already have a Galaxy job. Check Galaxy History '
+                                        'before retrying; no new job was submitted.')
+            self.server.state.flush()
             return
         self._schedule_utility(
             self._submit_utility_action(

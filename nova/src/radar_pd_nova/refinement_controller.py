@@ -1747,7 +1747,7 @@ class RefinementMixin(GuidedRefinementMixin):
                     inputs={'project_source|source_kind':'single','project_source|gpx_project':{'dataset_id':dataset}},
                     associated_run_uid=job['source'].get('record_uid'))
                 if action is None:
-                    raise RuntimeError(s.error_message or 'Galaxy did not accept the GSAS-II launch request.')
+                    raise RuntimeError(s.error_message or 'Galaxy did not confirm the GSAS-II launch. Check Galaxy History before trying again; the session may exist.')
             except Exception as exc:
                 s.rf_error=str(exc);s.gsasii_session_status='error';s.gsasii_status_message=str(exc);s.flush()
         self._schedule_utility(launch(),'radar-polished-gsasii')

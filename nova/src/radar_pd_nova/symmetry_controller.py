@@ -778,7 +778,7 @@ class SymmetryMixin(KSearchMixin):
                 action=await self._submit_utility_action(tool_id=GSASII_INTERACTIVE_TOOL_ID,
                     name='Inspect audited model '+row['name']+' · '+row['id'],
                     inputs={'project_source|source_kind':'single','project_source|gpx_project':{'dataset_id':dataset}})
-                if action is None:raise ValueError('Galaxy did not accept the selected-model desktop; review its activity error')
+                if action is None:raise ValueError(s.error_message or 'Galaxy did not confirm the selected-model desktop. Check Galaxy History before trying again; the session may exist.')
             except Exception as exc:
                 s.sx_error=str(exc);s.gsasii_session_status='error';s.gsasii_status_message=str(exc);s.flush()
         self._schedule_utility(launch(),'radar-model-gsasii')

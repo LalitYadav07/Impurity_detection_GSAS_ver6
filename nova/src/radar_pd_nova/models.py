@@ -423,6 +423,9 @@ class UtilityActionRecord(BaseModel):
     associated_run_uid: str | None = None
     inputs: dict[str, Any] = Field(default_factory=dict)
     galaxy_job_id: str | None = None
+    # A request or observation failed without proving the Galaxy outcome.
+    # Keep the last known job and never turn this into permission to retry.
+    observation_uncertain: bool = False
     entrypoint_id: str | None = None
     interactive_was_ready: bool = False
     status: RunStatus = RunStatus.NEW
