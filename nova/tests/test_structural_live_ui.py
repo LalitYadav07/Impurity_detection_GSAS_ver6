@@ -219,6 +219,20 @@ def test_unreadable_dispatch_does_not_suggest_an_unsafe_automatic_retry(tmp_path
     assert 'Select Recover structural jobs' not in obj.server.state.webmon_structural_message
 
 
+def test_unverifiable_recovery_evidence_is_reported_without_a_retry_suggestion(tmp_path,monkeypatch):
+    from radar_pd_nova.webmon.structural_admission import AdmissionBlocked
+    obj,_=view(tmp_path);asyncio.run(obj.webmon_adopt_structural_plan());plan=obj._webmon_structural_plan
+    stream=obj._new_structural_stream();item=stream.capture();obj.server.state.webmon_structural_recovery=True
+    seen=[]
+    async def blocked(*args,recovering,**kwargs):
+        seen.append(recovering);raise AdmissionBlocked('Saved structural recovery evidence cannot be read')
+    monkeypatch.setattr(structural_ui,'analyse_snapshot',blocked)
+    asyncio.run(obj._webmon_execute_structural(item,stream,plan))
+    assert seen==[True] and obj.server.state.webmon_structural_recovery
+    assert 'Restore it or contact support' in obj.server.state.webmon_structural_message
+    assert 'Select Recover structural jobs' not in obj.server.state.webmon_structural_message
+
+
 @pytest.mark.parametrize('fit_count',[0,1])
 def test_partial_or_failed_structural_portfolio_points_to_individual_job_reasons(tmp_path,monkeypatch,fit_count):
     obj,_=view(tmp_path);asyncio.run(obj.webmon_adopt_structural_plan());plan=obj._webmon_structural_plan

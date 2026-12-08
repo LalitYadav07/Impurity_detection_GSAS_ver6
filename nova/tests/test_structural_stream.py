@@ -221,3 +221,117 @@ def test_pause_before_admission_never_submits_any_structural_job(tmp_path):
     cancel=threading.Event();cancel.set()
     rows=asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,cancel=cancel,poll_seconds=.001))
     assert not events and all(r['state']=='not_started' for r in rows)
+
+
+def test_proven_unsubmitted_candidates_can_continue_after_a_pause(tmp_path):
+    stream,_,source=setup(tmp_path,2);item=stream.capture();adapter,events,_=adapter_for(stream)
+    cancel=threading.Event();cancel.set()
+    rows=asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,cancel=cancel,poll_seconds=.001))
+    assert not events and all(r['admission_state']=='not_submitted' for r in rows)
+    cancel.clear()
+    rows=asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,cancel=cancel,poll_seconds=.001,recovering=True))
+    assert len(events)==2 and all(r['state']=='verified_point_fit' for r in rows)
+
+
+def test_crash_after_progress_rewrite_cannot_restore_a_fresh_candidate(tmp_path,monkeypatch):
+    from radar_pd_nova.webmon.structural_admission import StructuralAdmission
+    stream,_,source=setup(tmp_path);item=stream.capture();adapter,events,_=adapter_for(stream)
+    class SimulatedCrash(BaseException):pass
+    def crash(*args):raise SimulatedCrash()
+    with monkeypatch.context() as scoped:
+        scoped.setattr(StructuralAdmission,'claim',crash)
+        with pytest.raises(SimulatedCrash):
+            asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,poll_seconds=.001))
+    progress=json.loads((Path(item['folder'])/'progress.json').read_text())
+    assert progress['rows'][0]['admission_state']=='possibly_submitted' and not events
+    with pytest.raises(ReviewRequired,match='unresolved'):
+        asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,poll_seconds=.001,recovering=True))
+    assert not events
+    assert json.loads((Path(item['folder'])/'progress.json').read_text())['rows'][0]['recovery_blocked']
+
+
+def test_corrupt_progress_is_preserved_and_cannot_start_new_work(tmp_path):
+    stream,_,source=setup(tmp_path);item=stream.capture();adapter,events,_=adapter_for(stream)
+    progress=Path(item['folder'])/'progress.json';progress.write_text('{broken')
+    with pytest.raises(ReviewRequired,match='cannot be read'):
+        asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,poll_seconds=.001,recovering=True))
+    assert not events and progress.read_text()=='{broken'
+
+
+def test_progress_write_failure_reports_unknown_status_without_submitting(tmp_path,monkeypatch):
+    from radar_pd_nova.webmon import structural_stream
+    stream,_,source=setup(tmp_path);item=stream.capture();adapter,events,_=adapter_for(stream)
+    original=structural_stream.write_json
+    def interrupted(path,value):
+        if Path(path).name=='progress.json':raise OSError('private filesystem detail')
+        return original(path,value)
+    monkeypatch.setattr(structural_stream,'write_json',interrupted)
+    with pytest.raises(ReviewRequired,match='progress could not be saved') as error:
+        asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,poll_seconds=.001))
+    assert not events and 'inspect existing Galaxy jobs' in str(error.value)
+    assert 'private filesystem detail' not in str(error.value)
+
+
+def test_unavailable_admission_lock_reports_unknown_status_without_submitting(tmp_path,monkeypatch):
+    from contextlib import contextmanager
+    from radar_pd_nova.webmon import structural_admission
+    stream,_,source=setup(tmp_path);item=stream.capture();adapter,events,_=adapter_for(stream)
+    @contextmanager
+    def denied(*args):
+        raise PermissionError('private filesystem detail')
+        yield
+    monkeypatch.setattr(structural_admission,'file_lock',denied)
+    with pytest.raises(ReviewRequired,match='admission evidence cannot be accessed') as error:
+        asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,poll_seconds=.001))
+    assert not events and 'inspect existing Galaxy jobs' in str(error.value)
+    assert 'private filesystem detail' not in str(error.value)
+
+
+def test_admission_marker_overrides_stale_unsubmitted_progress(tmp_path):
+    stream,_,source=setup(tmp_path);item=stream.capture();adapter,events,_=adapter_for(stream)
+    cancel=threading.Event();cancel.set()
+    asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,cancel=cancel,poll_seconds=.001))
+    marker=next(Path(item['folder']).glob('admission-item-*.json'));record=json.loads(marker.read_text())
+    record['state']='possibly_submitted';write_json(marker,record)
+    cancel.clear()
+    with pytest.raises(ReviewRequired,match='unresolved'):
+        asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,cancel=cancel,poll_seconds=.001,recovering=True))
+    row=json.loads((Path(item['folder'])/'progress.json').read_text())['rows'][0]
+    assert not events and row['admission_state']=='possibly_submitted' and row['recovery_blocked']
+
+
+def test_corrupt_admission_marker_does_not_overwrite_previous_progress(tmp_path):
+    stream,_,source=setup(tmp_path);item=stream.capture();adapter,events,_=adapter_for(stream)
+    cancel=threading.Event();cancel.set()
+    asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,cancel=cancel,poll_seconds=.001))
+    folder=Path(item['folder']);progress=folder/'progress.json';original=progress.read_bytes()
+    next(folder.glob('admission-item-*.json')).write_text('{broken')
+    with pytest.raises(ReviewRequired,match='cannot be read'):
+        asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,poll_seconds=.001,recovering=True))
+    assert not events and progress.read_bytes()==original
+
+
+def test_concurrent_admission_claims_allow_only_one_submitter(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from radar_pd_nova.webmon.structural_admission import StructuralAdmission,AdmissionBlocked
+    folder=tmp_path/'snapshot';folder.mkdir()
+    admission=StructuralAdmission(folder,'a'*64,['model'],previous=None,recovering=False)
+    ready=threading.Barrier(2)
+    def claim():
+        ready.wait()
+        try:admission.claim('model');return 'admitted'
+        except AdmissionBlocked:return 'blocked'
+    with ThreadPoolExecutor(max_workers=2) as workers:outcomes=list(workers.map(lambda _:claim(),range(2)))
+    assert sorted(outcomes)==['admitted','blocked'] and admission.state('model')=='possibly_submitted'
+
+
+def test_legacy_progress_without_a_saved_handle_does_not_prove_no_submission(tmp_path):
+    stream,_,source=setup(tmp_path);item=stream.capture();adapter,events,_=adapter_for(stream)
+    candidate=__import__('gpx_recipe.structural_live.job',fromlist=['reviewed_job']).reviewed_job(item['payloads'][0]['directory'])[2]['id']
+    progress=Path(item['folder'])/'progress.json'
+    write_json(progress,dict(schema='radar-structural-stream-progress/v1',snapshot_sha256=item['receipt']['content_sha256'],
+        revision=item['revision'],rows=[dict(candidate=candidate,state='pending')],total=1,terminal=0))
+    with pytest.raises(ReviewRequired,match='unresolved'):
+        asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,poll_seconds=.001,recovering=True))
+    row=json.loads(progress.read_text())['rows'][0]
+    assert not events and row['admission_state']=='unknown' and row['recovery_blocked']

@@ -20,6 +20,7 @@ from gpx_recipe.symmetry.compiler import file_sha
 from gpx_recipe.symmetry.contracts import digest
 from .stream import ReviewRequired,scope_of
 from .structural_runtime import StructuralRecoveryBlocked
+from .structural_admission import AdmissionBlocked,StructuralAdmission,binding,previous_progress,PROGRESS_V1,PROGRESS_V2
 
 
 class StructuralObservationStream:
@@ -110,7 +111,7 @@ class StructuralObservationStream:
         return item
 
 
-async def _native_step(adapter,payload,item,root,*,source,cancel,row,handle_name,submit,collect,accept,publish,poll_seconds):
+async def _native_step(adapter,payload,item,root,*,source,cancel,row,handle_name,submit,collect,accept,publish,poll_seconds,admission):
     """One durable lifecycle for optional ranking and scientific point fits."""
     def stopped():return cancel is not None and cancel.is_set()
     if stopped():
@@ -147,7 +148,13 @@ async def _native_step(adapter,payload,item,root,*,source,cancel,row,handle_name
             if not callable(recover):raise StructuralRecoveryBlocked('The original structural recovery handler is unavailable.')
             handle=await asyncio.to_thread(recover,existing,payload,root,source=source)
         else:
+            if row['admission_state']!='not_submitted':
+                raise AdmissionBlocked('This model may already have a Galaxy job, or its admission evidence is missing. No new fit was submitted; inspect the existing job or contact support.')
+            # A later recovery must never turn this uncertain state back into
+            # a fresh candidate, even if it dies before the native POST.
+            row['admission_state']='possibly_submitted'
             row['state']='submitting';publish()
+            admission.claim(row['candidate'])
             handle=await asyncio.to_thread(submit,payload,root,source=source,cancel=cancel,on_intent=retain)
         observed_handle=handle
         retain(handle);identify(handle);started=time.monotonic()
@@ -178,7 +185,7 @@ async def _native_step(adapter,payload,item,root,*,source,cancel,row,handle_name
         except (OSError,ValueError):
             unreadable=True
         identify(handle)
-        pending=(unreadable or isinstance(exc,StructuralRecoveryBlocked) or (isinstance(handle,dict) and (handle.get('submission_started') or handle.get('job')))) and row.get('state') not in {'failed','cancelled'}
+        pending=(unreadable or isinstance(exc,(StructuralRecoveryBlocked,AdmissionBlocked)) or (isinstance(handle,dict) and (handle.get('submission_started') or handle.get('job')))) and row.get('state') not in {'failed','cancelled'}
         reason=str(exc)
         if pending:
             if unreadable:
@@ -187,6 +194,8 @@ async def _native_step(adapter,payload,item,root,*,source,cancel,row,handle_name
             elif isinstance(exc,StructuralRecoveryBlocked):
                 row['recovery_blocked']=True
                 reason=str(exc)+' Restore the original inputs or contact support before starting another fit.'
+            elif isinstance(exc,AdmissionBlocked):
+                row['recovery_blocked']=True;reason=str(exc)
             elif row.get('state') in {'finished','verified_point_fit','ranked'}:
                 reason='Galaxy job finished; result collection needs recovery: '+reason
             else:
@@ -194,9 +203,13 @@ async def _native_step(adapter,payload,item,root,*,source,cancel,row,handle_name
         row.update(state='needs_recovery' if pending else 'failed',reason=reason);publish();return bool(pending)
 
 
-async def analyse_snapshot(adapter,item,root,*,source,labels=None,cancel=None,on_progress=None,on_ranking_progress=None,poll_seconds=3.):
+async def analyse_snapshot(adapter,item,root,*,source,labels=None,cancel=None,on_progress=None,on_ranking_progress=None,poll_seconds=3.,recovering=False):
     """Rank inside an existing fit; reprioritize only still-pending work."""
-    root=Path(root).resolve();labels=labels or {};rows=[];protocol=None;ranking_row=None;payloads={}
+    root=Path(root).resolve();folder=Path(item['folder']).resolve()
+    if folder==root or not folder.is_relative_to(root):raise AdmissionBlocked('The structural snapshot is outside its owned workspace. No new fit was submitted.')
+    if not folder.is_dir():raise AdmissionBlocked('The saved structural snapshot folder is unavailable. No new fit was submitted; restore the workspace or inspect the existing Galaxy job.')
+    if type(recovering) is not bool:raise ValueError('Structural recovery state must be explicit')
+    labels=labels or {};rows=[];protocol=None;ranking_row=None;payloads={}
     for index,payload in enumerate(item['payloads']):
         job,current,candidate=reviewed_job(payload['directory']);protocol=protocol or current
         if digest(current)!=digest(protocol):raise ValueError('Structural snapshot contains conflicting reviewed protocols')
@@ -212,12 +225,33 @@ async def analyse_snapshot(adapter,item,root,*,source,labels=None,cancel=None,on
         raise ValueError('A structural snapshot must retain every reviewed model')
     maximum=getattr(adapter.runtime,'max_active_jobs',1)
     if type(maximum) is not int or maximum<1:raise ValueError('A positive structural job allocation is required')
+    scope=binding(item,protocol,source,payloads,root=root)
+    previous=previous_progress(folder/'progress.json',scope=scope,snapshot_sha=item['receipt']['content_sha256'],
+        revision=item['revision'],candidates=payloads)
+    admission=StructuralAdmission(folder,scope,payloads,previous=previous,recovering=recovering)
+    prior={row['candidate']:row for row in previous['rows']} if previous else {}
+    for row in rows:
+        candidate=row['candidate'];marker=admission.state(candidate)
+        if previous is None:
+            state=marker
+        elif previous['schema']==PROGRESS_V1:
+            state='unknown'  # Legacy progress cannot prove a POST did not occur.
+        else:
+            old=prior[candidate];recorded=old.get('admission_state')
+            if recorded=='not_submitted' and old.get('state') in {'pending','not_started'} and marker=='not_submitted':
+                state='not_submitted'
+            elif recorded=='possibly_submitted' or marker=='possibly_submitted':
+                state='possibly_submitted'
+            else:state='unknown'
+        row['admission_state']=state
     def publish():
-        value=dict(schema='radar-structural-stream-progress/v1',snapshot_sha256=item['receipt']['content_sha256'],
+        value=dict(schema=PROGRESS_V2,scope_sha256=scope,snapshot_sha256=item['receipt']['content_sha256'],
             revision=item['revision'],rows=rows,total=len(rows),
             terminal=sum(r['state'] in {'verified_point_fit','failed','cancelled'} for r in rows))
         if ranking_row is not None:value['ranking']=ranking_row
-        write_json(Path(item['folder'])/'progress.json',value)
+        try:write_json(folder/'progress.json',value)
+        except OSError as exc:
+            raise AdmissionBlocked('Structural progress could not be saved. Check workspace storage and inspect existing Galaxy jobs before trying again; their status may be unknown.') from exc
         if on_progress:on_progress(copy.deepcopy(rows))
     def rank_progress():
         publish()
@@ -269,7 +303,7 @@ async def analyse_snapshot(adapter,item,root,*,source,labels=None,cancel=None,on
                 else:publish()
             pending=await _native_step(adapter,payloads[row['candidate']],item,root,source=source,cancel=cancel,row=row,
                 handle_name='handle-'+digest(row['candidate'])[:24]+'.json',submit=adapter.submit,collect=adapter.collect,
-                accept=accept,publish=point_progress,poll_seconds=poll_seconds)
+                accept=accept,publish=point_progress,poll_seconds=poll_seconds,admission=admission)
             if pending:unresolved.append(row['candidate'])
     await asyncio.gather(*(worker() for _ in range(min(maximum,len(rows)))))
     if unresolved:

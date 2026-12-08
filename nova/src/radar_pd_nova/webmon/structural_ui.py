@@ -21,6 +21,7 @@ from .scope import ScopeCancellation
 from .stream import LatestQueue,scope_of
 from .structural_stream import StructuralObservationStream,analyse_snapshot
 from .structural_runtime import StructuralSnapshotRuntime
+from .structural_admission import AdmissionBlocked
 
 STATES={'pending':'Waiting for dispatch','submitting':'Submitting job','recovering':'Checking existing Galaxy job','new':'Submitted',
     'queued':'Queued in Galaxy','running':'Running','finished':'Collecting result',
@@ -328,7 +329,8 @@ class StructuralLiveMixin:
             s.flush()
         try:
             rows=await analyse_snapshot(StructuralSnapshotRuntime(plan['runtime']),item,plan['root'],source=plan['source'],
-                labels=plan['labels'],cancel=self._webmon_remote_cancel,on_progress=progress,on_ranking_progress=ranking_progress)
+                labels=plan['labels'],cancel=self._webmon_remote_cancel,on_progress=progress,on_ranking_progress=ranking_progress,
+                recovering=bool(s.webmon_structural_recovery))
             if not current():return
             s.webmon_structural_recovery=False
             good=[row for row in rows if row['state']=='verified_point_fit']
@@ -354,7 +356,7 @@ class StructuralLiveMixin:
                 s.webmon_calculation_status='Needs review' if needs_review else 'Failed'
                 s.webmon_structural_message=f"Run {stream.run} · revision {item['revision']}: {exc}"
                 if needs_review:
-                    if any(row.get('recovery_blocked') for row in s.webmon_structural_rows):
+                    if isinstance(exc,AdmissionBlocked) or any(row.get('recovery_blocked') for row in s.webmon_structural_rows):
                         s.webmon_structural_message+=' A saved dispatch cannot be safely checked automatically. Restore it or contact support before starting another fit; see View job messages.'
                     else:
                         s.webmon_structural_message+=' Select Recover structural jobs to check the saved dispatch; see View job messages for model details.'
