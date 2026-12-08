@@ -27,6 +27,17 @@ def test_exposure_weighted_readback_not_average_of_irregular_updates():
     assert result["statistic"] == "time_weighted_step_hold"
 
 
+@pytest.mark.parametrize("unit,raw", [("G", 10_000), ("gauss", 10_000), ("kG", 10),
+                                      ("uT", 1_000_000), ("µT", 1_000_000), ("μT", 1_000_000)])
+def test_magnetic_flux_density_units_convert_to_tesla_without_assuming_field_strength(unit, raw):
+    result = summarize_log(Source("magnetic_field", "actual"), log([raw], unit), times([0]), WINDOW)
+    assert result["status"] == "recorded"
+    assert result["value"] == pytest.approx(1)
+    assert result["unit"] == "T" and result["source_unit"] == unit
+    strength = summarize_log(Source("magnetic_field", "actual"), log([10_000], "Oe"), times([0]), WINDOW)
+    assert strength["status"] == "unqualified_units" and "value" not in strength
+
+
 def test_request_is_never_a_measured_hold_and_no_extrapolation_before_first_sample():
     result = summarize_log(
         Source("magnetic_field", "request", "requested"), log([7, 0], "T"), times([0, 5]), WINDOW

@@ -115,7 +115,14 @@ def _unit(quantity, unit):
         if unit in {"C", "degC", "°C", "Celsius", "celsius"}:
             return "K", 1.0, 273.15
     maps = {
-        "magnetic_field": {"T": ("T", 1), "tesla": ("T", 1), "mT": ("T", 0.001)},
+        # Gauss is a magnetic flux-density unit, like tesla. Do not treat
+        # oersted (field strength H) as tesla: conversion requires a material
+        # relationship that is not recorded by the unit alone.
+        "magnetic_field": {
+            "T": ("T", 1), "tesla": ("T", 1), "mT": ("T", 0.001),
+            "uT": ("T", 1e-6), "µT": ("T", 1e-6), "μT": ("T", 1e-6),
+            "G": ("T", 1e-4), "gauss": ("T", 1e-4), "kG": ("T", 0.1),
+        },
         "voltage": {"V": ("V", 1), "kV": ("V", 1000), "mV": ("V", 0.001)},
         "pressure": {
             "Pa": ("Pa", 1),
