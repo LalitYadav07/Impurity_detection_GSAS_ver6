@@ -39,6 +39,8 @@ def inspect_slog_banks(path, run_number, *, label, selected_bank=None, inventory
     banks, prefix, values, digest = [], [], None, sha256()
     geometry, declared, count, errors = None, None, 0, []
     invalid_count, first_invalid = 0, None
+    invalid_fields={'coordinates':0,'intensity':0,'uncertainty':0}
+    malformed_count,first_malformed=0,None
     number = r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?'
 
     def finish():
@@ -48,9 +50,12 @@ def inspect_slog_banks(path, run_number, *, label, selected_bank=None, inventory
             raise ValueError(f"{label} physical bank {values['bank']} is truncated or still being written: found {count} of {values['records']} records. Wait for completion or obtain a corrected reduction.")
         details = []
         if invalid_count:
-            details.append(f"Physical bank {values['bank']}: {invalid_count} invalid numeric record(s); first is record {first_invalid[0]} (TOF={first_invalid[1]:g}, intensity={first_invalid[2]:g}, uncertainty={first_invalid[3]:g}). Check the reduction; do not substitute another bank.")
+            fields=', '.join(f'{name}={count}' for name,count in invalid_fields.items())
+            details.append(f"Run {run_number}, physical bank {values['bank']}: {invalid_count} invalid numeric record(s) ({fields}); first is record {first_invalid[0]} ({', '.join(first_invalid[4])}; TOF={first_invalid[1]:g}, intensity={first_invalid[2]:g}, uncertainty={first_invalid[3]:g}). Check the reduction; no records are deleted automatically.")
+        if malformed_count:
+            details.append(f"Run {run_number}, physical bank {values['bank']}: {malformed_count} malformed FXYE record(s); numeric field failures could not be classified (first is record {first_malformed}). Check the reduction; no records are deleted automatically.")
         if errors and not inventory_only and (selected_bank is None or values['bank'] == selected_bank):
-            raise ValueError(errors[0] + ('. '+details[0] if details else f". Check physical bank {values['bank']} in the reduced file."))
+            raise ValueError(errors[0] + ('. '+' '.join(details) if details else f". Check physical bank {values['bank']} in the reduced file."))
         banks.append(TofBank(**values, numeric_sha256=bank_digest.hexdigest(),
                              quality_errors=tuple(dict.fromkeys(errors)), quality_details=tuple(details)))
 
@@ -80,6 +85,8 @@ def inspect_slog_banks(path, run_number, *, label, selected_bank=None, inventory
                               minimum_tof=0., maximum_tof=0.)
                 geometry, count, bank_digest, errors = None, 0, sha256(), []
                 invalid_count, first_invalid = 0, None
+                invalid_fields={'coordinates':0,'intensity':0,'uncertainty':0}
+                malformed_count,first_malformed=0,None
                 continue
             if values is None:
                 prefix.append(text)
@@ -96,15 +103,30 @@ def inspect_slog_banks(path, run_number, *, label, selected_bank=None, inventory
                     x, y, sigma = map(float, parts)
                 except ValueError:
                     errors.append(f'Malformed {label} FXYE record')
+                    malformed_count+=1
+                    if first_malformed is None:first_malformed=count+1
                     count += 1
                     bank_digest.update(line)
                     continue
-                if not all(math.isfinite(v) for v in (x, y, sigma)) or sigma <= 0 or x <= 0:
+                bad_fields=[]
+                if not math.isfinite(x) or x<=0 or (count and x<=values['maximum_tof']):
+                    bad_fields.append('coordinates')
+                    invalid_fields['coordinates']+=1
+                if not math.isfinite(y):
+                    bad_fields.append('intensity')
+                    invalid_fields['intensity']+=1
+                if not math.isfinite(sigma) or sigma<=0:
+                    bad_fields.append('uncertainty')
+                    invalid_fields['uncertainty']+=1
+                numeric_invalid=(not all(math.isfinite(v) for v in (x,y,sigma)) or sigma<=0 or x<=0)
+                if numeric_invalid:
                     errors.append(f'Nonfinite data or nonpositive uncertainty/TOF in {label} bank')
-                    invalid_count += 1
-                    if first_invalid is None:first_invalid=(count+1,x,y,sigma)
-                if count and x <= values['maximum_tof']:
+                nonincreasing=bool(count and x<=values['maximum_tof'])
+                if nonincreasing:
                     errors.append(f'{label} bank TOF must increase strictly')
+                if bad_fields:
+                    invalid_count += 1
+                    if first_invalid is None:first_invalid=(count+1,x,y,sigma,tuple(bad_fields))
                 if math.isfinite(x) and x > 0:
                     if not values['minimum_tof']:
                         values['minimum_tof'] = x

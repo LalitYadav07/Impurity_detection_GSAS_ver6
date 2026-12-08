@@ -113,6 +113,36 @@ def test_invalid_record_reports_affected_bank_count_and_values(source,supplied):
     assert 'record 2' in message and 'uncertainty=0' in message
 
 
+def test_nomad_preflight_classifies_invalid_numeric_fields_without_removing_records(source,supplied,monkeypatch):
+    source.write_text(source.read_text().replace(
+        '1000 -5.5 0.1\n1100 5.25 0.2\n',
+        'nan inf 0\n1100 5.25 0\n'))
+    monkeypatch.setattr(WatchDefinition,'source_directory',property(lambda self:str(source.parent)))
+    monkeypatch.setattr('radar_pd_nova.nomad_controller.read_nomad_scan_metadata',lambda *a:{})
+    result=preflight_nomad_experiment('IPTS-1',selected_banks=(5,),profile_path=supplied,
+        profile_bank=1,profile_acknowledged=True)
+    assert not result['ready'] and result['preflight_errors']
+    message=result['preflight_errors'][0]
+    assert 'NOM_42' in message and 'Run 42' in message and 'physical bank 5' in message
+    assert '2 invalid numeric record(s)' in message
+    assert 'coordinates=1, intensity=1, uncertainty=2' in message
+    assert 'first is record 1 (coordinates, intensity, uncertainty;' in message
+    assert 'no records are deleted automatically' in message
+
+
+def test_malformed_and_numeric_errors_are_both_reported_for_selected_bank(source):
+    source.write_text(source.read_text().replace(
+        '1000 -5.5 0.1\n1100 5.25 0.2\n', 'not-a-number 1\nnan 5.25 0\n'))
+    before=source.read_bytes()
+    with pytest.raises(ValueError) as caught:
+        nomad.inspect_reduced_setup(source,selected_bank=5)
+    message=str(caught.value)
+    assert '1 malformed FXYE record(s)' in message and 'first is record 1' in message
+    assert '1 invalid numeric record(s)' in message and 'first is record 2' in message
+    assert 'coordinates=1' in message and 'uncertainty=1' in message
+    assert source.read_bytes()==before
+
+
 def test_explicit_battery_staging_records_invalid_count_bins_and_preserves_source(source,supplied,tmp_path):
     source.write_text(source.read_text().replace('1100 5.25 0.2','1100 nan 0'))
     original=source.read_bytes();setup=nomad.inspect_reduced_setup(source,inventory_only=True)

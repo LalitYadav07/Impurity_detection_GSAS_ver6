@@ -255,7 +255,7 @@ def validate_profile(setup, bank, path, profile_bank, *, acknowledged=False, all
     if not selected:raise ValueError(f'Selected physical bank {bank} is absent from run {setup.run_number}; available physical banks: '+', '.join(str(b.bank) for b in setup.banks)+'. Select an available bank.')
     if selected.quality_errors and not (allow_invalid_counts and all(error=='Nonfinite data or nonpositive uncertainty/TOF in NOMAD bank' for error in selected.quality_errors)):
         detail=' '.join(selected.quality_details)
-        raise ValueError(f'Selected NOMAD physical bank {bank} has invalid numerical records. {detail} Choose a usable bank or obtain a corrected reduction.')
+        raise ValueError(f'Selected NOMAD physical bank {bank} has invalid numerical records. {detail} Correct the reduction or choose another usable physical bank; no records are deleted automatically.')
     snapshot=(_profile_loader or read_profile_snapshot)(path)
     if snapshot.path!=str(Path(path).absolute()):
         raise ValueError('NOMAD profile snapshot belongs to a different path')
