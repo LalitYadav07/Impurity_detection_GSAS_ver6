@@ -210,6 +210,31 @@ def refinement_exposure_notice(source):
             f"Clock uncertainty: {'unknown' if clock is None else str(clock)+' s'}. No SOC is inferred.")
 
 
+def _bounded_stage_text(value,limit=220):
+    """Collapse untrusted stage text to one bounded UI line."""
+    text=' '.join(str(value).split()) if value is not None else ''
+    from .galaxy_service import _redact_runner_secrets
+    text=_redact_runner_secrets(text)
+    text=re.sub(r'(?i)(\bbearer\s+)[^\s,;]+',r'\1[redacted]',text)
+    return text if len(text)<=limit else text[:limit-1].rstrip()+'…'
+
+
+def _stage_display_label(row, fallback_id=None):
+    stage_id=_bounded_stage_text(row.get('id') or fallback_id,80)
+    title=_bounded_stage_text(row.get('title'),100)
+    if title and stage_id and title!=stage_id:return f'{title} [ID {stage_id}]'
+    return title or (f'Stage {stage_id}' if stage_id else 'Unknown stage')
+
+
+def _verified_stage_labels(result):
+    labels=[]
+    for row in result.get('stages') or []:
+        if isinstance(row,dict):
+            label=_stage_display_label(row)
+            if label!='Unknown stage':labels.append(label)
+    return labels
+
+
 def refinement_status_message(result, baseline, *, source=None):
     from .refinement_messages import sample_width_failure_message
     width_message=sample_width_failure_message(result,source)
@@ -217,21 +242,39 @@ def refinement_status_message(result, baseline, *, source=None):
     if (result.get('status') in {'failed','needs_review'} and
             'violated physical/requested bounds' not in str(result.get('error') or '')):
         stage=next((row for row in reversed(result.get('stage_outcomes') or [])
-                    if row.get('status') in {'failed','rejected','needs_review'}),None)
+                    if isinstance(row,dict) and row.get('status') in {'failed','rejected','needs_review'}),None)
         if stage:
-            label=stage.get('title') or stage.get('id') or 'Unknown stage'
-            reason=str(stage.get('reason') or result.get('error') or 'The worker did not report a cause.')
+            label=_stage_display_label(stage)
+            reason=_bounded_stage_text(stage.get('reason') or result.get('error') or
+                'The worker did not report a cause.')
             outcome=(' Previous checkpoint restored.' if stage.get('rollback')=='previous_checkpoint_restored' else '')
-            return f"Stage {label}: {reason.rstrip('.')}.{outcome} Review the stage settings and retained results."
+            message=f"Stage {label}: {reason.rstrip('.')}.{outcome} Review the stage settings and retained results."
+            accepted=_verified_stage_labels(result)
+            if accepted:
+                message+=' Verified accepted stage outputs preserved: '+'; '.join(accepted[:8])+'. Review these outputs; they do not establish scientific qualification.'
+            return message
     if result.get('rejected_stages'):
-        outcomes={str(row.get('id')):row for row in result.get('stage_outcomes') or []}
-        failures=[]
+        outcomes={str(row.get('id')):row for row in result.get('stage_outcomes') or []
+                  if isinstance(row,dict) and row.get('id') is not None}
+        failures=[];restored=[]
         for identifier in result['rejected_stages']:
             row=outcomes.get(str(identifier),{})
-            label=row.get('title') or identifier
-            failures.append(f"{label}: {row['reason']}" if row.get('reason') else str(label))
-        return ('Recipe finished with restored checkpoints. Rejected/skipped stages: '+'; '.join(failures)+
-                '. Rejected parameter changes were discarded; inspect the retained stage history before scientific use.')
+            label=_stage_display_label(row,identifier)
+            reason=_bounded_stage_text(row.get('reason'))
+            failures.append(f'{label}: {reason}' if reason else label)
+            if row.get('rollback')=='previous_checkpoint_restored':restored.append(label)
+        shown=failures[:8]
+        if len(failures)>len(shown):shown.append(f'… and {len(failures)-len(shown)} more stage(s)')
+        parts=['Recipe finished with rejected/skipped stages: '+'; '.join(shown)+'.']
+        if restored:parts.append('Previous checkpoint restored for: '+'; '.join(restored[:8])+'. Rejected changes for these stages were discarded.')
+        accepted=_verified_stage_labels(result)
+        if accepted:
+            labels=accepted[:8]
+            if len(accepted)>len(labels):labels.append(f'… and {len(accepted)-len(labels)} more')
+            parts.append('Verified accepted stage outputs preserved: '+'; '.join(labels)+'. Review these outputs; they do not establish scientific qualification.')
+        elif not restored:
+            parts.append('Inspect the retained stage history for available checkpoints before scientific use.')
+        return ' '.join(parts)
     completed=len(result.get('stages') or [])
     ready=(f"{completed} verified stage{'s' if completed!=1 else ''} completed. Final GPX ready for scientific review."
            if result.get('status')=='completed' and result.get('final_gpx')

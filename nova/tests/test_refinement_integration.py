@@ -686,10 +686,63 @@ def test_stage_failure_message_identifies_setting_and_verified_rollback():
     result = {'status': 'needs_review', 'error': 'No stage produced an accepted checkpoint',
               'stage_outcomes': [{'id': 'profile', 'title': 'TOF profile',
                   'status': 'rejected', 'reason': 'sig-1 makes variance non-positive',
-                  'rollback': 'previous_checkpoint_restored'}]}
+                  'rollback': 'previous_checkpoint_restored'}],
+              'stages': [{'id':'scale','title':'Scale stage','gpx':'verified_scale.gpx'}]}
     message = refinement_status_message(result, None)
-    assert 'TOF profile' in message and 'sig-1' in message
+    assert 'TOF profile [ID profile]' in message and 'sig-1' in message
     assert 'Previous checkpoint restored' in message
+    assert 'Verified accepted stage outputs preserved: Scale stage [ID scale]' in message
+
+
+def test_failed_stage_reason_is_flattened_and_bounded_before_selected_scan_display():
+    private_long_reason='sig-1 rejected at native check\n' + ('detail ' * 100)
+    result={'status':'needs_review','stage_outcomes':[{'id':'profile','title':'TOF profile',
+        'status':'rejected','reason':private_long_reason,'rollback':'previous_checkpoint_restored'}],
+        'stages':[]}
+    message=refinement_status_message(result,None)
+    assert 'TOF profile [ID profile]' in message
+    assert 'sig-1 rejected at native check detail' in message
+    assert '\n' not in message and len(message)<1000
+    assert 'detail ' * 100 not in message
+
+
+def test_stage_message_redacts_common_runner_credentials():
+    result={'status':'needs_review','stage_outcomes':[{'id':'profile','status':'rejected',
+        'reason':'Failed URL https://worker.example/job?api_key=secret123&ok=1 Bearer secret456'}]}
+    message=refinement_status_message(result,None)
+    assert 'secret123' not in message and 'secret456' not in message
+    assert 'api_key=[redacted]' in message and 'Bearer [redacted]' in message
+
+
+def test_rejected_stage_summary_includes_bounded_reasons_and_preserved_accepted_output():
+    long_reason='Native rejection detail ' + ('x' * 500)
+    result={'status':'completed','rejected_stages':['profile','dependent'],
+        'stage_outcomes':[
+            {'id':'scale','title':'Scale stage','status':'completed'},
+            {'id':'profile','title':'TOF profile','status':'rejected',
+             'reason':'sig-1 makes variance non-positive','rollback':'previous_checkpoint_restored'},
+            {'id':'dependent','title':'Background stage','status':'skipped','reason':long_reason},
+        ],
+        'stages':[{'id':'scale','title':'Scale stage','gpx':'verified_scale.gpx','view':'scale.view.json'}]}
+    message=refinement_status_message(result,None)
+    assert 'TOF profile [ID profile]: sig-1 makes variance non-positive' in message
+    assert 'Background stage [ID dependent]: Native rejection detail' in message
+    assert ('x' * 220) not in message and ('x' * 100) in message
+    assert 'Previous checkpoint restored for: TOF profile [ID profile]' in message
+    assert 'Verified accepted stage outputs preserved: Scale stage [ID scale]' in message
+    assert 'do not establish scientific qualification' in message
+
+
+def test_rejected_stage_summary_with_missing_details_does_not_invent_reason_or_rollback():
+    result={'status':'completed','rejected_stages':['stage-without-receipt','stage-without-reason'],
+        'stage_outcomes':[{'id':'stage-without-reason','title':'Known stage','status':'rejected'}]}
+    message=refinement_status_message(result,None)
+    assert 'Stage stage-without-receipt' in message
+    assert 'Known stage [ID stage-without-reason]' in message
+    assert 'Previous checkpoint restored' not in message
+    assert 'changes were discarded' not in message
+    assert 'Verified accepted stage outputs preserved' not in message
+    assert 'retained stage history' in message
 
 
 def test_unsupported_operations_are_not_presented_as_answerable_questions():
