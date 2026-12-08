@@ -318,6 +318,27 @@ def test_explicit_reference_can_be_later_and_swap_does_not_change_series():
     assert 'no model comparison' in app.server.state.unet_transition_pair_context
 
 
+def test_stale_explicit_pair_notice_identifies_selected_a_and_b_and_reselection(monkeypatch):
+    app = RadarPdNovaApp()
+    rows = scans()[:4]
+    app._refresh_unet_transition_tracking(rows)
+    reference, selected = rows[0], rows[1]
+    def stale_source(before, after):
+        raise ValueError(
+            f'Measured source changed during comparison A={before["run_id"]}, B={after["run_id"]}. '
+            'Refresh the source list, then reselect A and B before comparing.')
+    monkeypatch.setattr(app._unet_transition_engine, 'compare_pair', stale_source)
+    app.select_unet_transition_scan(selected['run_id'])
+    app.select_unet_transition_reference_scan(reference['run_id'])
+    state = app.server.state
+    assert app._unet_transition_display_row['previous'] == reference['run_id']
+    assert app._unet_transition_display_row['run_id'] == selected['run_id']
+    assert app._unet_transition_display_row['status'] == 'unsupported'
+    assert f'A={reference["run_id"]}' in state.unet_transition_notice
+    assert f'B={selected["run_id"]}' in state.unet_transition_notice
+    assert 'Refresh the source list, then reselect A and B' in state.unet_transition_notice
+
+
 def test_series_overlay_click_cannot_be_misidentified_as_an_explicit_pair_event():
     app=RadarPdNovaApp();rows=scans()[:4]
     app._refresh_unet_transition_tracking(rows)

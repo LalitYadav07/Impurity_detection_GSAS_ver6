@@ -153,6 +153,25 @@ def test_explicit_pair_preserves_direction_scope_and_series_history():
         engine.compare_pair(rows[0], {'run_id': 'other'})
 
 
+def test_explicit_pair_stale_source_error_names_both_selected_runs_and_safe_reselection(monkeypatch):
+    a, b = curves()
+    rows = [{'run_id': 'run-A'}, {'run_id': 'run-B'}]
+    items = {'run-A': observation(a), 'run-B': observation(b)}
+    engine = UnetTransitionEngine(loader=lambda scan: items[scan['run_id']],
+        predictor=SimpleNamespace(metadata={'checkpoint_sha256': 'test'},
+                                  predict_pair=lambda *_: pytest.fail('Stale inputs must not be compared')))
+    summaries = {row['run_id']: engine._summary(row) for row in rows}
+    monkeypatch.setattr(engine, '_summary', lambda scan: summaries[scan['run_id']])
+    monkeypatch.setattr(engine, 'load', lambda scan: SimpleNamespace(
+        fingerprint=('changed-source' if scan['run_id'] == 'run-B'
+                     else summaries[scan['run_id']]['pattern_sha256'])))
+    with pytest.raises(ValueError) as caught:
+        engine.compare_pair(rows[0], rows[1])
+    message = str(caught.value)
+    assert 'A=run-A' in message and 'B=run-B' in message
+    assert 'Refresh the source list, then reselect A and B' in message
+
+
 def test_long_history_does_not_retain_every_native_pattern_or_tile_receipt():
     base, _ = curves()
     living = []

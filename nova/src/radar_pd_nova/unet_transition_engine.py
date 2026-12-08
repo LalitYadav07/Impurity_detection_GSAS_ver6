@@ -331,7 +331,9 @@ class UnetTransitionEngine:
         if (signatures != (self._source_key(reference_scan), self._source_key(selected_scan)) or
                 before.fingerprint != before_summary['pattern_sha256'] or
                 after.fingerprint != after_summary['pattern_sha256']):
-            raise ValueError('A measured source changed while the comparison was prepared. Select the scans again.')
+            raise ValueError(
+                f'Measured source changed during comparison A={before_id}, B={after_id}. '
+                'Refresh the source list, then reselect A and B before comparing.')
         comparison = self._compare(before, after, context)
         return {'run_id': after_id, 'previous': before_id,
                 'group': digest(after_summary['scope']),
