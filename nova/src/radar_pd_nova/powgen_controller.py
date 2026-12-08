@@ -21,6 +21,8 @@ import inspect
 from hashlib import sha256
 from typing import Any, Iterable, Mapping
 
+from .experiment_lookup import require_experiment
+from .reduction_folders import DataFolder, find_data_folders
 from .galaxy_service import GalaxyService
 from .checkpoint_uploads import CheckpointUploadPending
 from .models import AnalysisConfig, AnalysisMode, InputSelection, InputSource, RunRecord, RunStatus
@@ -172,23 +174,74 @@ def bounded_directory_listing(directory: str | Path) -> list[dict[str, Any]]:
     return rows
 
 
+_PG3_LIVE_NAME = re.compile(r"PG3_\d+\.gsa", re.IGNORECASE)
+_CYCLE_FOLDER_NAME = re.compile(r"shared/autoreduce/((?:19|20)\d{2}(?:[-_]?[AB12])?)", re.I)
+
+
+def powgen_source_options(experiment: str | Path, *, option_limit: int = 40) -> tuple[list[dict[str, Any]], bool]:
+    """Folder choices for one experiment, whether or not autoreduce exists."""
+    folders, truncated = find_data_folders(experiment, live_name=_PG3_LIVE_NAME, scandir=_scandir)
+    by_name = {folder.relative: folder for folder in folders}
+    # The current folder and its archived cycles stay selectable while empty.
+    autoreduce = Path(experiment) / "shared/autoreduce"
+    if autoreduce.is_dir():
+        by_name.setdefault("shared/autoreduce", DataFolder("shared/autoreduce", {}, 0, False))
+        try:
+            with _scandir(autoreduce) as entries:
+                for entry in entries:
+                    relative = f"shared/autoreduce/{entry.name}"
+                    if _CYCLE_FOLDER_NAME.fullmatch(relative) and entry.is_dir(follow_symlinks=False):
+                        by_name.setdefault(relative, DataFolder(relative, {}, 0, False))
+        except PermissionError:
+            pass
+
+    def rank(folder):
+        if folder.relative == "shared/autoreduce":
+            return (0, 0, folder.relative)
+        cycle = _CYCLE_FOLDER_NAME.fullmatch(folder.relative)
+        # Folders holding only text, table or XML files are usually not patterns.
+        usefulness = 0 if folder.live_count else 2 if set(folder.counts) <= {".txt", ".csv", ".xml"} else 1
+        return (1 if cycle else 2, usefulness, folder.relative)
+
+    options = []
+    for folder in sorted(by_name.values(), key=rank)[:option_limit]:
+        cycle = _CYCLE_FOLDER_NAME.fullmatch(folder.relative)
+        title = ("Current autoreduce folder" if folder.relative == "shared/autoreduce"
+                 else f"Archived cycle {cycle[1]}" if cycle else "Data folder")
+        options.append({"title": f"{title} · {folder.relative} · {folder.describe()}",
+                        "value": folder.relative, "live_count": folder.live_count,
+                        "file_count": sum(folder.counts.values())})
+    return options, truncated or len(by_name) > option_limit
+
+
 def discover_powgen_samples(ipts: str, sample_index: PowgenSampleIndex,
                             subfolder: str = "shared/autoreduce", *, progress=None) -> dict[str, Any]:
     definition = PowgenExperimentSettings(ipts, "samples", "samples", "", subfolder=subfolder).definition()
-    runs = discover_from_listing(definition, bounded_directory_listing(definition.source_directory))
-    kwargs={"progress":progress} if progress is not None else {}
-    inventory = sample_index.inventory(runs, catalog=True, **kwargs)
-    options = [{"title": "Current autoreduce folder", "value": "shared/autoreduce"}]
-    # Historical cycle folders are explicit choices, never recursively scanned
-    # or merged with current reductions that may contain reprocessed copies.
-    root = Path(f"/SNS/PG3/{definition.ipts}/shared/autoreduce")
-    if root.is_dir():
-        with _scandir(root) as entries:
-            names = sorted([e.name for e in entries if re.fullmatch(r"(?:19|20)\d{2}(?:[-_]?[AB12])?", e.name, re.I)
-                            and e.is_dir(follow_symlinks=False)], reverse=True)
-        options += [{"title": f"Archived cycle {n}", "value": f"shared/autoreduce/{n}"} for n in names]
-    from .source_folder_preview import describe_folders
-    inventory["source_options"] = describe_folders(options, lambda folder: Path('/SNS/PG3') / definition.ipts / folder)
+    # List the folders first: a missing or unusable selection must still leave
+    # the user able to choose another one.
+    experiment = Path("/SNS/PG3") / definition.ipts
+    require_experiment(experiment, "PG3")
+    source_options, truncated = powgen_source_options(experiment)
+    chosen = next((o for o in source_options if o["value"] == definition.subfolder), None)
+    message = ""
+    if not Path(definition.source_directory).is_dir() and source_options:
+        message = (f"{definition.subfolder} does not exist in {definition.ipts}. "
+                   f"Found {len(source_options)} folder(s) with data: choose one under Reduced-data folder.")
+    elif (definition.subfolder != "shared/autoreduce" and chosen
+          and chosen["file_count"] and not chosen["live_count"]):
+        message = (f"POWGEN Live reads PG3_<run>.gsa files, and {definition.subfolder} has none. "
+                   "To analyze one of its patterns, upload that file under Single pattern.")
+    if message:
+        inventory = dict(options=[], run_options=[], scan_count=0, unidentified_count=0,
+                         source_unavailable=True, source_message=message)
+    else:
+        runs = discover_from_listing(definition, bounded_directory_listing(definition.source_directory))
+        kwargs={"progress":progress} if progress is not None else {}
+        inventory = sample_index.inventory(runs, catalog=True, **kwargs)
+    inventory["source_options"] = source_options
+    if truncated:
+        inventory["metadata_notices"] = [*inventory.get("metadata_notices", []),
+            "The folder list may be incomplete: the experiment folder search reached its limit."]
     return inventory
 
 
@@ -224,6 +277,7 @@ def preflight_powgen_experiment(
         selected_sample_ids=selected_sample_ids, selected_banks=selected_banks,
         initial_backfill_limit=initial_backfill_limit, subfolder=subfolder)
     definition = settings.definition()
+    require_experiment(Path("/SNS/PG3") / definition.ipts, "PG3")
     runs = discover_from_listing(definition, bounded_directory_listing(definition.source_directory))
     total = len(runs)
     index = sample_index or PowgenSampleIndex(definition.ipts)

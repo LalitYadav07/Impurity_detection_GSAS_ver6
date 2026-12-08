@@ -112,6 +112,7 @@ class LiveAssistantUi:
                 vuetify.VTextField(label="Experiment IPTS", v_model=("powgen_ipts",), placeholder="IPTS-12345",
                                    density="compact", variant="outlined", disabled=(LOCK,))
             self._assistant_select("Reduced-data folder", "powgen_source_subfolder", "powgen_source_options")
+            html.P("{{ live_assistant_folder_note }}", v_if="live_assistant_folder_note", classes="radar-help-copy")
             self._assistant_select('Reduced-product normalization', 'hb2a_normalization',
                 "[{title:'Time · norm_time.dat',value:'time'},{title:'Monitor · autoreduced.dat',value:'monitor'},{title:'Legacy export; review normalization',value:'legacy'}]",
                 v_show="live_beamline === 'HB2A'")

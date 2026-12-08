@@ -1,7 +1,7 @@
 {
   "schema": "radar-pd-user-guide/v2",
-  "application_version": "0.7.72",
-  "documentation_revision": "2026-12-07-feedback-upgrade",
+  "application_version": "0.7.73",
+  "documentation_revision": "2026-12-08-experiment-folders",
   "pages": [
     "index.html",
     "reference-0.4.34.html",
@@ -691,10 +691,10 @@
     "assets/fd2dbb4afe01d19cb485.jpg": "fd2dbb4afe01d19cb48518d6c30a192c45c3c2af8560638d27a791b548d2c1f1",
     "assets/fe125ef98e627cd6c801.jpg": "fe125ef98e627cd6c801d7ee43c340537394df5b483555ba70b11d9fc8e476cf",
     "assets/ff2125e34a54ca4330be.jpg": "ff2125e34a54ca4330be10216af2b81c44e4bc4ed2ed09fe7ef801d7bc53795d",
-    "experiment-planner.html": "77946f2f9f2bae7a966b4a3832ca8dbd7f7e80b87492f500631d5c06c3297123",
+    "experiment-planner.html": "21443c9d2b794fa4a43043a16ba4220ce1f31dd63f22cca629deeafc84071a70",
     "guide.css": "8794071e5e0a19ed66baa6c6b38b217ffba844f6d7084512ed9ed49f9220b996",
     "guide.js": "4ab14ce0c86f67a2d8b3f8cbe29a2f49e62ca1e03bd6d1bcd9aba264c118930e",
-    "index.html": "bea15d56a8019454eba0e954bd456bc08ef4da159aafaacd858ec0e83b8dbc23",
+    "index.html": "b2f02c9c24ce3ecd95dcb2923aac02f2e4bf19b059d71d0a490225915bb1ffad",
     "inputs/ages-analysis-settings.yaml": "fbbff1d875b7b38f963c7edfe55ef019bdc01acc5e649c2918b3ae8e428656fc",
     "inputs/approved-refinement-recipe.json": "4e8e9d6365a47df527566ad20caaa4eb3a53b87e6d34bd7360ff0aeca94855fd",
     "inputs/llm-refinement-request.txt": "8bb6e275e5e675c32442279b246b1eaf38632fd6689b07133ce2c06139291283",

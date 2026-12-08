@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
+from .experiment_lookup import require_experiment
 from . import snap
 from .models import InputSelection, InputSource
 from .powgen_controller import PowgenExperimentSettings, PowgenWatchController
@@ -69,11 +70,15 @@ def _listing(ipts, subfolder, product_family=''):
 
 
 def discover_snap_samples(ipts, sample_index, subfolder=snap.DEFAULT_FOLDER, product_family=''):
-    rows, families, selected = _listing(ipts,subfolder,product_family)
     definition = WatchDefinition(ipts,subfolder,'samples','samples','profile-required',instrument='SNAP')
+    require_experiment(Path('/SNS/SNAP')/definition.ipts,'SNAP')
+    rows, families, selected = _listing(ipts,subfolder,product_family)
     runs = discover_from_listing(definition,rows)
     result = sample_index.inventory(runs,catalog=True)
     result.update(source_options=snap.source_options(ipts),product_family_options=families,product_family=selected)
+    if result['source_options'] and not snap.source_directory(ipts,subfolder).is_dir():
+        result.update(source_unavailable=True, source_message=(
+            f'{subfolder} does not exist in {definition.ipts}. Choose one of the listed folders under Reduced-data folder.'))
     if len(families) > 1 and not selected:
         result['metadata_notices'].append('Choose one SNAP export variant before sample discovery; different re-reductions are not merged')
     return result
@@ -117,6 +122,7 @@ def preflight_snap_experiment(ipts, *, selected_sample_ids=None, selected_banks=
         profile_path=None,profile_bank=None,profile_acknowledged=False,allow_exploratory=False,
         product_family='',excluded_run_numbers=(),include_background_runs=False,include_ramp_runs=False,
         condition_bindings=None):
+    require_experiment(Path('/SNS/SNAP')/str(ipts).upper(),'SNAP')
     condition_bindings = validate_bindings_json(json.dumps(condition_bindings or {},sort_keys=True))
     rows,families,family = _listing(ipts,subfolder,product_family)
     definition = WatchDefinition(ipts,subfolder,'preflight','preflight','profile-required',instrument='SNAP')

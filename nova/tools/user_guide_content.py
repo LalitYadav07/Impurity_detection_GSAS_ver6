@@ -61,7 +61,7 @@ TASKS = [
          purpose="Start with a known sample and a small selection you can inspect.",
          shot="launch-031", alt="The 0.6.31 NDIP launch form describing experiment setup, analysis, and optional refinement.",
          steps=[
-             "Choose <b>Live</b>, then <b>Guided Live setup</b>. Set <b>Beamline</b>, <b>Experiment IPTS</b> and <b>Reduced-data folder</b>; click <b>Find samples and banks</b>.",
+             "Choose <b>Live</b>, then <b>Guided Live setup</b>. Set <b>Beamline</b>, <b>Experiment IPTS</b>. The folders of that experiment appear under <b>Reduced-data folder</b>; choose one, then click <b>Find samples and banks</b>. A number the beamline does not have is reported as not found.",
              "Select the exact <b>Sample IDs and names</b>. Click <b>Refresh banks for these samples</b>, review the bank/profile choices, then <b>Use these samples and banks</b>.",
              "Continue through structures, chemistry and settings. Use <b>Use these structures</b>, <b>Confirm chemistry</b>, and <b>Review this setup</b>. You can return to an earlier question or choose <b>Use the Live panel</b>."
          ],

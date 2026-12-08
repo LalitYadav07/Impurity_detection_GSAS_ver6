@@ -20,6 +20,7 @@ import re
 import shutil
 import tempfile
 from typing import Any, Iterable, Literal
+from .experiment_lookup import not_found_message
 
 
 PATTERN_SUFFIXES = {
@@ -340,6 +341,9 @@ class FacilityBrowser:
     def resolve_directory(self, instrument: str, ipts: str, relative_path: str = ".") -> Path:
         path = self._resolve_ipts_path(instrument, ipts, relative_path)
         if not path.is_dir():
+            experiment = self._ipts_root(instrument, ipts)
+            if self._instrument_root(instrument).is_dir() and not experiment.is_dir():
+                raise FacilityPathError(not_found_message(experiment.name, instrument))
             raise FacilityPathError(f"IPTS folder does not exist: {relative_path}")
         return path
 

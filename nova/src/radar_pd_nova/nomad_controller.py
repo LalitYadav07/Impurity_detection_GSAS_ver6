@@ -6,6 +6,7 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import threading
 
+from .experiment_lookup import require_experiment
 from . import nomad
 from .acquisition import acquisition_context
 from .models import InputSelection, InputSource
@@ -48,6 +49,7 @@ class NomadExperimentSettings(PowgenExperimentSettings):
 def discover_nomad_samples(ipts, sample_index, subfolder=nomad.MODERN_FOLDER, *, progress=None):
     definition=WatchDefinition(ipts,subfolder,'samples','samples','profile-required',instrument='NOM')
     from .source_folder_preview import describe_folders
+    require_experiment(Path('/SNS/NOM')/definition.ipts,'NOM')
     options=describe_folders(nomad.source_options(ipts), lambda folder: nomad.source_directory(ipts,folder))
     root=Path(definition.source_directory)
     runs=discover_from_listing(definition,nomad.directory_listing(root)) if root.is_dir() else []
@@ -74,6 +76,7 @@ def preflight_nomad_experiment(ipts, *, selected_sample_ids=None, selected_banks
         profile_path=None,profile_bank=None,profile_acknowledged=False,allow_exploratory=False,
         excluded_run_numbers=(),include_background_runs=False,include_ramp_runs=False,
         max_workers=4,native_limits=None):
+    require_experiment(Path('/SNS/NOM')/str(ipts).upper(),'NOM')
     if type(max_workers) is not int or not 1<=max_workers<=4:
         raise ValueError('NOMAD preflight workers must be an integer from 1 to 4')
     definition=WatchDefinition(ipts,subfolder,'preflight','preflight','profile-required',instrument='NOM')

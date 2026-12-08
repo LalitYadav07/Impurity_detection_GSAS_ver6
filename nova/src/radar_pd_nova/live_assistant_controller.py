@@ -54,6 +54,8 @@ class LiveAssistantMixin(LiveAssistantUi):
         state.live_assistant_summary = []
         state.live_assistant_messages = []
         state.live_assistant_prompt = PROMPTS["experiment"]
+        state.live_assistant_folder_note = ""
+        self._setup_folders_listed = None
         state.live_assistant_steps = [{"value": s, "title": TITLES[s], "confirmed": False} for s in STEPS]
         state.live_assistant_complete = False
         state.live_assistant_revision = 0
@@ -117,6 +119,8 @@ class LiveAssistantMixin(LiveAssistantUi):
         self._assistant_refresh_sample_choices()
         state.live_assistant_prompt = PROMPTS[step]
         state.live_assistant_error = ""
+        if step == "experiment":
+            self._queue_setup_folder_listing()
 
     def open_live_assistant(self, **_):
         state = self.server.state
@@ -355,6 +359,8 @@ class LiveAssistantMixin(LiveAssistantUi):
             self._assistant_ingest(payload)
             if step == "experiment":
                 state.powgen_ipts = self._normalize_powgen_ipts(state.powgen_ipts)
+                scope = self._setup_folder_scope()
+                folders_seen = getattr(self, "_setup_folders_listed", None) == scope
                 discovery = await self.refresh_powgen_samples(state.powgen_ipts)
                 if state.powgen_sample_discovery_ipts != state.powgen_ipts:
                     raise ValueError(state.powgen_sample_message)
@@ -363,6 +369,15 @@ class LiveAssistantMixin(LiveAssistantUi):
                     # experiments may have other valid families; let the user
                     # choose one without claiming that the experiment failed.
                     self._assistant_say("assistant", state.powgen_sample_message)
+                    self._assistant_step("experiment")
+                    return
+                folders = (discovery or {}).get("source_options") or []
+                if not folders_seen and len(folders) > 1:
+                    # Never move past a folder choice the user has not seen.
+                    self._setup_folders_listed = scope
+                    self._assistant_say("assistant", (
+                        f"{len(folders)} reduction folders are available for {state.powgen_ipts}. Check the one selected "
+                        "under Reduced-data folder, then press Find samples and banks again."))
                     self._assistant_step("experiment")
                     return
                 # Inventory before chemistry or a candidate library is required.

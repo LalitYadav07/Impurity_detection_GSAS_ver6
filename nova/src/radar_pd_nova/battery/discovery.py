@@ -18,6 +18,8 @@ import time
 
 from ..facility_metadata import context, parse_nexus_timestamp, resolve_nexus_path, resolve_identity
 
+from ..experiment_lookup import not_found_message
+
 SCHEMA = "radar-battery-discovery/v1"
 _PRODUCT = re.compile(r"(?:NOM_?(\d+)(?:tof)?|PG3_(\d+))(?:[-_]?(?:bank)?(\d+))?\.(gsa|gss|xye|fxye|dat)$", re.I)
 _RAW = re.compile(r"(?:NOM|PG3)_(\d+)(?:_event)?\.nxs(?:\.h5)?$", re.I)
@@ -192,7 +194,9 @@ def discover_proposal(instrument, ipts, *, facility_root=Path("/SNS"), limits=No
         issues.append(_issue("proposal_unavailable", str(exc), root))
         return result
     if not available:
-        issues.append(_issue("proposal_unavailable", "Proposal directory is absent or inaccessible", root))
+        missing = root.parent.is_dir() and not root.exists()
+        issues.append(_issue("proposal_unavailable", not_found_message(ipts, instrument) if missing
+                             else "Proposal directory is absent or inaccessible", root))
         return result
     root_entries = _entries(root, limits, issues)
     result["root_entries"] = [name for name, _, _ in root_entries]

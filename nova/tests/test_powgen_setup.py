@@ -221,25 +221,23 @@ def test_independent_bank_traces_and_heatmap_rows():
     assert len(experiment_fit_quality_figure(rows).data)==2
 
 
-def test_archived_folder_choices_are_bounded_and_not_merged(monkeypatch):
+def test_archived_folder_choices_are_bounded_and_not_merged(monkeypatch,tmp_path):
     from types import SimpleNamespace
-    from radar_pd_nova.powgen_controller import discover_powgen_samples
     from radar_pd_nova import powgen_controller as module
-    class Entry:
-        def __init__(self,name):self.name=name
-        def is_dir(self,**kwargs):
-            assert self.name in {'2016','2017-B','2019_B'}
-            assert kwargs=={'follow_symlinks':False}
-            return True
-    class Listing:
-        def __enter__(self):return iter([Entry(n) for n in ['2016','2017-B','2019_B','cache','nexus','PG3_1.gsa']])
-        def __exit__(self,*args):pass
+    root=tmp_path/'IPTS-2767'
+    for name in ('2016','2017-B','2019_B','cache','nexus'):
+        (root/'shared/autoreduce'/name).mkdir(parents=True)
+    # Raw events are never offered, and an empty unnamed folder is not a choice.
+    (root/'shared/autoreduce/nexus/PG3_1.gsa').write_text('x')
+    class Redirect(type(Path())):
+        def __new__(cls,*parts):
+            text='/'.join(str(part) for part in parts)
+            return Path(text.replace('/SNS/PG3',str(tmp_path),1))
     paths=[]
+    monkeypatch.setattr(module,'Path',Redirect)
     monkeypatch.setattr(module,'bounded_directory_listing',lambda p: paths.append(p) or [])
-    monkeypatch.setattr(module,'_scandir',lambda _:Listing())
-    monkeypatch.setattr(Path,'is_dir',lambda _:True)
     index=SimpleNamespace(inventory=lambda _, **kwargs: {'options':[],'scan_count':0,'unidentified_count':0})
-    result=discover_powgen_samples('IPTS-2767',index,'shared/autoreduce/2017-B')
+    result=module.discover_powgen_samples('IPTS-2767',index,'shared/autoreduce/2017-B')
     assert paths==['/SNS/PG3/IPTS-2767/shared/autoreduce/2017-B']
     assert {x['value'] for x in result['source_options']}=={'shared/autoreduce','shared/autoreduce/2016','shared/autoreduce/2017-B','shared/autoreduce/2019_B'}
 

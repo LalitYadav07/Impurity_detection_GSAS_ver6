@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
+from .experiment_lookup import require_experiment
 from . import hb2a
 from . import hb2a_profiles
 from .facility_metadata import title_role
@@ -119,6 +120,7 @@ def discover_hb2a_samples(ipts, sample_index, subfolder=hb2a.FOLDER, *, normaliz
     definition = _definition(ipts, normalization)
     if subfolder != hb2a.FOLDER:
         raise ValueError('Choose the individual shared/autoreduce folder')
+    require_experiment(hb2a.proposal_root(ipts), 'HB2A')
     root = hb2a.proposal_root(ipts) / subfolder
     runs = hb2a.discover_listing(definition, hb2a.directory_listing(root, normalization=normalization))
     result = sample_index.inventory(runs)
@@ -155,6 +157,7 @@ def preflight_hb2a_experiment(ipts, *, selected_sample_ids=None, selected_banks=
         condition_bindings=None, excluded_acquisitions=(), excluded_run_numbers=(),
         collimator_override='', allow_stopped=False,
         include_background_runs=False, include_ramp_runs=False):
+    require_experiment(hb2a.proposal_root(ipts),'HB2A')
     if excluded_run_numbers:
         raise ValueError('HB-2A exclusion requires full experiment/scan identifiers, not scan numbers alone')
     settings = Hb2aExperimentSettings(ipts,'inspection','inspection',selected_sample_ids=selected_sample_ids,

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .experiment_lookup import ExperimentNotFound, require_manual_experiment
+from .source_folders import list_source_folders
 from .phase_model_labels import lattice_display_rows
 
 import ast
@@ -375,6 +377,8 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
         self.server.state.change("facility_ipts")(self._facility_ipts_changed)
         self.server.state.change("powgen_ipts")(self._powgen_ipts_changed)
         self.server.state.change("live_beamline")(self._live_beamline_changed)
+        # Registered after the two resets above, so the listing is not cleared by them.
+        self.server.state.change("live_beamline", "powgen_ipts")(self._queue_setup_folder_listing)
         self.server.state.change("nomad_physical_bank")(self._powgen_processing_changed)
         self.server.state.change("snap_product_family")(self._snap_product_changed)
         self.server.state.change('snap_temperature_channel','snap_temperature_unit','snap_temperature_reviewed',
@@ -4597,6 +4601,8 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
         instrument_source = "builtin" if bool(state.use_builtin_cuka) else str(state.instrument_source or "upload")
         if state.radiation == "xray" and source in {InputSource.IPTS_EVENT, InputSource.IPTS_MANUAL}:
             raise ValueError("SNS IPTS resolution is available only for neutron data")
+        if source == InputSource.IPTS_MANUAL:
+            require_manual_experiment(state.ipts_instrument, state.ipts)
         if state.main_cif_source == "upload":
             main_cif_path = state.main_cif_path or None
         elif state.main_cif_source == "ipts":
@@ -5930,6 +5936,58 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
             raise ValueError("Select at least one sample ID, or choose All samples")
         return selected
 
+    def _setup_folder_scope(self):
+        state = self.server.state
+        try:
+            return (str(state.live_beamline), self._normalize_powgen_ipts(state.powgen_ipts))
+        except ValueError:
+            return None
+
+    def _queue_setup_folder_listing(self, **_: Any) -> None:
+        """List folders shortly after the IPTS stops changing in the setup guide."""
+        state = self.server.state
+        task = getattr(self, "_setup_folder_task", None)
+        if task and not task.done():
+            task.cancel()
+        state.live_assistant_folder_note = ""
+        if (not getattr(state, "live_assistant_open", False) or state.live_assistant_step != "experiment"
+                or getattr(state, "powgen_monitoring", False)):
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._setup_folder_task = loop.create_task(self.list_setup_folders(delay=1.0))
+
+    async def list_setup_folders(self, delay: float = 0.0) -> None:
+        await asyncio.sleep(delay)
+        state = self.server.state
+        scope = self._setup_folder_scope()
+        if scope is None:
+            return
+        try:
+            options = await asyncio.to_thread(list_source_folders, *scope)
+        except (OSError, ValueError) as exc:
+            if scope == self._setup_folder_scope():
+                state.live_assistant_error = self._setup_folder_error = str(exc)
+                state.flush()
+            return
+        if scope != self._setup_folder_scope():
+            return
+        beamline, ipts = scope
+        if state.live_assistant_error and state.live_assistant_error == getattr(self, "_setup_folder_error", None):
+            state.live_assistant_error = ""
+        if options:
+            state.powgen_source_options = options
+            self._setup_folders_listed = scope
+            listed = state.powgen_source_subfolder in {option["value"] for option in options}
+            state.live_assistant_folder_note = f"{len(options)} reduction folder(s) listed for {ipts}. " + (
+                "Check the one selected under Reduced-data folder." if listed else
+                f"{state.powgen_source_subfolder} is not one of them; choose a folder under Reduced-data folder.")
+        else:
+            state.live_assistant_folder_note = f"No reduction folder was found in {ipts} yet."
+        state.flush()
+
     def request_powgen_sample_refresh(self, current_ipts: Any = None, **_: Any) -> None:
         """Release the UI RPC while the bounded facility reader fills its cache.
 
@@ -6034,12 +6092,13 @@ class RadarPdNovaApp(WorkspaceNavigationMixin, PlanningHandoffMixin, Preparation
                     "Scan and sample counts appear after this choice; variants are not combined."
                 )
             if result.get('source_unavailable'):
-                state.powgen_sample_message='The selected reduction folder is unavailable. Choose one of the available reduction families, then refresh sample IDs.'
+                state.powgen_sample_message=result.get('source_message') or 'The selected reduction folder is unavailable. Choose one of the available reduction families, then refresh sample IDs.'
             return result
         except Exception as exc:
             if (self._powgen_sample_request is token and
                     (identity_context is None or identity_request is self._powgen_identity_review_request)):
-                state.powgen_sample_message = f"Sample discovery failed: {exc}. You can still check All samples; unresolved identities block Live submission."
+                state.powgen_sample_message = (str(exc) if isinstance(exc, ExperimentNotFound) else
+                    f"Sample discovery failed: {exc}. You can still check All samples; unresolved identities block Live submission.")
                 state.powgen_discovered_sample_options = []
         finally:
             if self._powgen_sample_request is token:
