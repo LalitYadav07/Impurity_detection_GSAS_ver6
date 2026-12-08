@@ -1037,7 +1037,7 @@ class TransitionTrackingMixin:
     def _apply_transition_tracking(self, report, scans, signature):
         state = self.server.state
         from .custom_condition_projection import project_readbacks
-        settings = InterpretationSettings.model_validate(state.scan_interpretation)
+        settings = InterpretationSettings.model_validate(state.scan_interpretation or {})
         by_run = {str(scan.get("run_id")): scan for scan in scans}
         for record in report.get("records", []):
             scan = by_run.get(str(record.get("run_id")))
@@ -1318,7 +1318,7 @@ class TransitionTrackingMixin:
         state.transition_context = f"{len(rows)} acquisitions in this compatible series · showing {len(window)} · {scan_label(scan)}"
         state.transition_summary = scan_label(scan) + " · " + EVENTS[selected["event"]]
         all_conditions = {}
-        settings = InterpretationSettings.model_validate(state.scan_interpretation)
+        settings = InterpretationSettings.model_validate(state.scan_interpretation or {})
         for r in rows:
             for k, v in _conditions(
                 self._transition_scans[r["run_id"]], settings
@@ -1864,7 +1864,7 @@ class TransitionTrackingMixin:
             state.transition_diagram_axis = "run_number"
         axis = state.transition_diagram_axis
         values = []
-        settings = InterpretationSettings.model_validate(state.scan_interpretation)
+        settings = InterpretationSettings.model_validate(state.scan_interpretation or {})
         for row, start in zip(rows, times):
             scan = self._transition_scans[row["run_id"]]
             if axis == "elapsed_time":
@@ -2061,7 +2061,7 @@ class TransitionTrackingMixin:
                     " Chemistry labels describe the setup; they do not establish physical origin."
                 )
         conditions = _conditions(
-            scan, InterpretationSettings.model_validate(state.scan_interpretation)
+            scan, InterpretationSettings.model_validate(state.scan_interpretation or {})
         )
         state.transition_conditions = [
             condition_display(v, k.replace('_', ' ')) + f" · {v.get('status', 'unavailable')}"
@@ -2317,7 +2317,7 @@ class TransitionTrackingMixin:
                 raise ValueError("Existing custom readback metadata is malformed; refresh the watch before saving")
             readbacks = dict(stored)
             existing_scan = {**current, "metadata": metadata}
-            existing = _recorded_conditions(existing_scan, InterpretationSettings.model_validate(state.scan_interpretation))
+            existing = _recorded_conditions(existing_scan, InterpretationSettings.model_validate(state.scan_interpretation or {}))
             if receipt["role"] == "measured" and quantity in existing:
                 raise ValueError(f"A qualified {quantity.replace('_', ' ')} channel already exists; custom value was not applied")
             prior = readbacks.get(quantity)
