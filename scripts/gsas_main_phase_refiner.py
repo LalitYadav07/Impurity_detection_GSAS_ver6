@@ -2104,7 +2104,7 @@ def joint_refine_one_cycle(
         p.HAPvalue('Scale', float(cand_init), targethistlist=[hist])
 
     # Background ON; Sample Scale held; zero-shift & instrument profile held
-    hist.set_refinements({'Background': {'refine': True}})
+    _set_background_refinement_verified(hist, True)
     try:
         hist.clear_refinements({'Sample Parameters': ['Scale']})
     except Exception:
@@ -2224,7 +2224,7 @@ def _validate_candidates_individually(
             p_val.HAPvalue('Scale', float(hap_init), targethistlist=[hist_val])
             
             # Background -> refine=True
-            hist_val.set_refinements({'Background': {'refine': True}})
+            _set_background_refinement_verified(hist_val, True)
             
             # EVERYTHING ELSE -> fixed
             set_phase_cell_refine(p_val, refine=False)
@@ -2269,6 +2269,10 @@ def _validate_candidates_individually(
                 
             validated_cifs[pid] = cif
             
+        except BackgroundRefinementFlagError:
+            # A shared histogram setting is not evidence that this candidate
+            # is invalid. Stop validation and surface the actual failure.
+            raise
         except Exception as e:
             logger.warning(f"[joint+] Candidate {pid} rejected (exception): {e}")
         finally:
@@ -2371,7 +2375,7 @@ def joint_refine_add_phases(
         p.HAPvalue('Scale', float(hap_init), targethistlist=[hist])
 
     # Background ON; Sample Scale held; zero/profile held
-    hist.set_refinements({'Background': {'refine': True}})
+    _set_background_refinement_verified(hist, True)
     try:
         hist.clear_refinements({'Sample Parameters': ['Scale']})
     except Exception as e:
