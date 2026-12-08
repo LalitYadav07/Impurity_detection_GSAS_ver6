@@ -714,6 +714,22 @@ def test_stage_message_redacts_common_runner_credentials():
     assert 'api_key=[redacted]' in message and 'Bearer [redacted]' in message
 
 
+def test_all_rejected_stages_report_each_recorded_cause_and_no_final_gpx():
+    result={'status':'needs_review','error':'No stage produced an accepted checkpoint',
+        'stage_outcomes':[
+            {'id':'background','status':'rejected','reason':'Background did not converge',
+             'rollback':'previous_checkpoint_restored'},
+            {'id':'cell','status':'skipped','reason':'Background was rejected'},
+            {'id':'profile','status':'rejected','reason':'sig-1 makes variance non-positive',
+             'rollback':'previous_checkpoint_restored'},
+        ],'stages':[]}
+    message=refinement_status_message(result,None)
+    assert 'Stage profile: sig-1 makes variance non-positive' in message
+    assert 'Stage background: Background did not converge' in message
+    assert 'Stage cell: Background was rejected' in message
+    assert 'No accepted checkpoint or final GPX was produced' in message
+
+
 def test_rejected_stage_summary_includes_bounded_reasons_and_preserved_accepted_output():
     long_reason='Native rejection detail ' + ('x' * 500)
     result={'status':'completed','rejected_stages':['profile','dependent'],

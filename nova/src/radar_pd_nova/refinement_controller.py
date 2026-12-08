@@ -248,10 +248,23 @@ def refinement_status_message(result, baseline, *, source=None):
             reason=_bounded_stage_text(stage.get('reason') or result.get('error') or
                 'The worker did not report a cause.')
             outcome=(' Previous checkpoint restored.' if stage.get('rollback')=='previous_checkpoint_restored' else '')
-            message=f"Stage {label}: {reason.rstrip('.')}.{outcome} Review the stage settings and retained results."
+            heading=label if label.startswith('Stage ') else 'Stage '+label
+            message=f"{heading}: {reason.rstrip('.')}.{outcome} Review the stage settings and retained results."
+            other=[]
+            for row in result.get('stage_outcomes') or []:
+                if row is stage or not isinstance(row,dict) or row.get('status') not in {'failed','rejected','skipped','needs_review'}:
+                    continue
+                name=_stage_display_label(row);why=_bounded_stage_text(row.get('reason'))
+                other.append(f'{name}: {why}' if why else name)
+            if other:
+                shown=other[:8]
+                if len(other)>len(shown):shown.append(f'… and {len(other)-len(shown)} more stage(s)')
+                message+=' Other stages needing review: '+'; '.join(shown)+'.'
             accepted=_verified_stage_labels(result)
             if accepted:
                 message+=' Verified accepted stage outputs preserved: '+'; '.join(accepted[:8])+'. Review these outputs; they do not establish scientific qualification.'
+            elif result.get('error')=='No stage produced an accepted checkpoint' and not result.get('final_gpx'):
+                message+=' No accepted checkpoint or final GPX was produced.'
             return message
     if result.get('rejected_stages'):
         outcomes={str(row.get('id')):row for row in result.get('stage_outcomes') or []
