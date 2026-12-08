@@ -22,7 +22,7 @@ from .stream import LatestQueue,scope_of
 from .structural_stream import StructuralObservationStream,analyse_snapshot
 from .structural_runtime import StructuralSnapshotRuntime
 
-STATES={'pending':'Waiting for dispatch','submitting':'Submitting job','new':'Submitted',
+STATES={'pending':'Waiting for dispatch','submitting':'Submitting job','recovering':'Checking existing Galaxy job','new':'Submitted',
     'queued':'Queued in Galaxy','running':'Running','finished':'Collecting result',
     'verified_point_fit':'Fit available · review required','failed':'Failed',
     'cancelled':'Cancelled','needs_recovery':'Recovery needed',
@@ -196,7 +196,7 @@ class StructuralLiveMixin:
             with html.Details(v_if='webmon_structural_rows.some(row => !!row.reason)'):
                 html.Summary('View job messages',style='cursor:pointer')
                 with html.Ul():
-                    html.Li('{{ row.name }} · {{ row.display_state }}: {{ row.reason }}',
+                    html.Li('{{ row.name }} · {{ row.display_state }}{{ row.galaxy_job_id ? " · Galaxy job " + row.galaxy_job_id : "" }}{{ row.dispatch_key ? " · Dispatch " + row.dispatch_key : "" }}: {{ row.reason }}',
                         v_for='row in webmon_structural_rows.filter(row => !!row.reason)',key='row.candidate',
                         style='overflow-wrap:anywhere')
             with html.Div(v_if='webmon_structural_has_result'):
@@ -336,7 +336,16 @@ class StructuralLiveMixin:
             s.webmon_validity='Structural point fits · review required'
             s.webmon_calculation_status='Completed' if good else 'Failed'
             s.webmon_stale=str(s.webmon_run)!=stream.run or s.webmon_revision!=s.webmon_analysis_revision
-            s.webmon_structural_message=f"Run {stream.run} · revision {item['revision']} completed: {len(good)} / {len(rows)} checked point fits. All model outcomes remain visible; review optimization and physical interpretation."
+            if len(good)<len(rows):
+                s.webmon_structural_message=(f"Run {stream.run} · revision {item['revision']}: {len(good)} / {len(rows)} checked point fits. "
+                    f"{len(rows)-len(good)} model(s) did not produce a checked fit. Open View job messages for the individual reasons; "
+                    'review any available fits and their physical interpretation.')
+                first=next((row for row in rows if row['state']!='verified_point_fit' and row.get('reason')),None)
+                if first:
+                    detail=str(first['reason'])
+                    s.webmon_structural_message+=f" First issue · {first.get('name') or first['candidate']}: {detail[:350]}"+('…' if len(detail)>350 else '')
+            else:
+                s.webmon_structural_message=f"Run {stream.run} · revision {item['revision']} completed: {len(good)} / {len(rows)} checked point fits. All model outcomes remain visible; review optimization and physical interpretation."
             self.webmon_render_structural()
         except Exception as exc:
             if current():
@@ -344,6 +353,11 @@ class StructuralLiveMixin:
                 needs_review=isinstance(exc,ReviewRequired)
                 s.webmon_calculation_status='Needs review' if needs_review else 'Failed'
                 s.webmon_structural_message=f"Run {stream.run} · revision {item['revision']}: {exc}"
+                if needs_review:
+                    if any(row.get('recovery_blocked') for row in s.webmon_structural_rows):
+                        s.webmon_structural_message+=' A saved dispatch cannot be safely checked automatically. Restore it or contact support before starting another fit; see View job messages.'
+                    else:
+                        s.webmon_structural_message+=' Select Recover structural jobs to check the saved dispatch; see View job messages for model details.'
                 s.webmon_structural_recovery=needs_review
         finally:
             if self._webmon_scope_current(owner):

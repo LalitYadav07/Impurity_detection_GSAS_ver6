@@ -19,6 +19,7 @@ from gpx_recipe.structural_live.job import validate_payload,reviewed_job
 from gpx_recipe.symmetry.compiler import file_sha
 from gpx_recipe.symmetry.contracts import digest
 from .stream import ReviewRequired,scope_of
+from .structural_runtime import StructuralRecoveryBlocked
 
 
 class StructuralObservationStream:
@@ -114,33 +115,82 @@ async def _native_step(adapter,payload,item,root,*,source,cancel,row,handle_name
     def stopped():return cancel is not None and cancel.is_set()
     if stopped():
         row.update(state='not_started',reason='Monitoring paused before dispatch');publish();return False
-    saved=Path(item['folder'])/handle_name
-    def retain(handle):write_json(saved,handle)
+    saved=Path(item['folder'])/handle_name;existing=None
+    if saved.exists():
+        try:
+            if saved.stat().st_size>8*1024*1024:raise ValueError('Saved dispatch copy exceeds its metadata budget')
+            existing=json.loads(saved.read_text())
+            if (not isinstance(existing,dict) or not isinstance(existing.get('key'),str)
+                    or type(existing.get('submission_started')) is not bool):
+                raise ValueError('Invalid saved dispatch copy')
+        except (OSError,ValueError):
+            row.update(state='needs_recovery',recovery_blocked=True,
+                reason='The saved dispatch copy cannot be read. Its job status is unknown; restore the copy or contact support before starting another fit.')
+            publish();return True
+    last_handle=None;observed_handle=None
+    def retain(handle):
+        nonlocal last_handle
+        write_json(saved,handle)
+        last_handle=copy.deepcopy(handle)
+    def identify(handle):
+        if not isinstance(handle,dict):return
+        if isinstance(handle.get('key'),str):row['dispatch_key']=handle['key']
+        job=handle.get('job')
+        if isinstance(job,dict) and isinstance(job.get('galaxy_job_id'),str):
+            row['galaxy_job_id']=job['galaxy_job_id']
     try:
-        row['state']='submitting';publish()
-        handle=await asyncio.to_thread(submit,payload,root,source=source,cancel=cancel,on_intent=retain)
-        retain(handle);row['dispatch_key']=handle['key'];started=time.monotonic()
+        if existing:
+            row['state']='recovering';publish()
+            if not existing['submission_started'] and not existing.get('job'):
+                raise StructuralRecoveryBlocked('The saved dispatch does not establish whether a previous job was submitted.')
+            recover=getattr(adapter,'recover',None)
+            if not callable(recover):raise StructuralRecoveryBlocked('The original structural recovery handler is unavailable.')
+            handle=await asyncio.to_thread(recover,existing,payload,root,source=source)
+        else:
+            row['state']='submitting';publish()
+            handle=await asyncio.to_thread(submit,payload,root,source=source,cancel=cancel,on_intent=retain)
+        observed_handle=handle
+        retain(handle);identify(handle);started=time.monotonic()
         while True:
             if stopped():
                 row.update(state='waiting_stopped',reason='Existing Galaxy job retained; recover its saved handle');publish();return True
             status=await asyncio.to_thread(adapter.poll,handle)
-            handle=status.get('handle',handle);retain(handle);row['state']=status['state'];publish()
+            handle=status.get('handle',handle);observed_handle=handle
+            retain(handle);identify(handle);row['state']=status['state'];publish()
             if row['state']=='finished':
                 result,seconds=await asyncio.to_thread(collect,handle,root)
                 row.update(accept(result,seconds));publish();return False
             if row['state'] in {'failed','cancelled'}:
                 row['reason']=status.get('message') or 'Galaxy job '+row['state'];publish();return False
             if row['state'] in {'needs_recovery','not_submitted'}:
-                row['reason']='Recover the saved dispatch before admitting another snapshot';publish();return True
+                detail=status.get('message') or 'The job status is not yet known.'
+                row['reason']=detail+' Recover the saved dispatch before admitting another snapshot.';publish();return True
             if time.monotonic()-started>getattr(adapter.runtime,'timeout',7200):
                 row.update(state='waiting_stopped',reason='Galaxy job is still pending; saved handle retained');publish();return True
             await asyncio.sleep(poll_seconds)
     except Exception as exc:
-        handle=json.loads(saved.read_text()) if saved.is_file() else None
-        pending=handle is not None and handle.get('submission_started') and row.get('state') not in {'failed','cancelled'}
+        unreadable=False;handle=observed_handle or last_handle
+        try:
+            if saved.is_file():
+                persisted=json.loads(saved.read_text())
+                if not isinstance(persisted,dict):unreadable=True
+                elif observed_handle is None:handle=persisted
+        except (OSError,ValueError):
+            unreadable=True
+        identify(handle)
+        pending=(unreadable or isinstance(exc,StructuralRecoveryBlocked) or (isinstance(handle,dict) and (handle.get('submission_started') or handle.get('job')))) and row.get('state') not in {'failed','cancelled'}
         reason=str(exc)
-        if pending and row.get('state') in {'finished','verified_point_fit','ranked'}:
-            reason='Galaxy job finished; result collection needs recovery: '+reason
+        if pending:
+            if unreadable:
+                row['recovery_blocked']=True
+                reason='The saved dispatch copy could not be read; the job status is unknown. Restore the copy or contact support before starting another fit. '+reason
+            elif isinstance(exc,StructuralRecoveryBlocked):
+                row['recovery_blocked']=True
+                reason=str(exc)+' Restore the original inputs or contact support before starting another fit.'
+            elif row.get('state') in {'finished','verified_point_fit','ranked'}:
+                reason='Galaxy job finished; result collection needs recovery: '+reason
+            else:
+                reason='The Galaxy job status or submission acknowledgment is unknown; recover the saved dispatch before starting another fit. '+reason
         row.update(state='needs_recovery' if pending else 'failed',reason=reason);publish();return bool(pending)
 
 

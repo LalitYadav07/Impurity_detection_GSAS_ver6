@@ -193,13 +193,50 @@ def test_result_collection_recovery_message_is_reachable_in_live_job_details(tmp
     stream=obj._new_structural_stream();item=stream.capture()
     reason='Galaxy job finished; result collection needs recovery: Download interrupted'
     async def lost_result(*args,on_progress,**kwargs):
-        on_progress([dict(candidate='public',name='Public model',state='needs_recovery',reason=reason)])
+        on_progress([dict(candidate='public',name='Public model',state='needs_recovery',reason=reason,
+            galaxy_job_id='test-job-1',dispatch_key='a'*24)])
         raise ReviewRequired('Structural dispatch is unresolved')
     monkeypatch.setattr(structural_ui,'analyse_snapshot',lost_result)
     asyncio.run(obj._webmon_execute_structural(item,stream,plan))
     row=obj.server.state.webmon_structural_rows[0]
     assert row['reason']==reason and row['display_state']=='Recovery needed'
+    assert row['galaxy_job_id']=='test-job-1' and row['dispatch_key']=='a'*24
     assert obj.server.state.webmon_structural_recovery
+    assert 'Recover structural jobs' in obj.server.state.webmon_structural_message
+
+
+def test_unreadable_dispatch_does_not_suggest_an_unsafe_automatic_retry(tmp_path,monkeypatch):
+    obj,_=view(tmp_path);asyncio.run(obj.webmon_adopt_structural_plan());plan=obj._webmon_structural_plan
+    stream=obj._new_structural_stream();item=stream.capture()
+    async def unreadable(*args,on_progress,**kwargs):
+        on_progress([dict(candidate='public',name='Public model',state='needs_recovery',
+            reason='The saved dispatch copy cannot be read',recovery_blocked=True)])
+        raise ReviewRequired('Structural dispatch is unresolved')
+    monkeypatch.setattr(structural_ui,'analyse_snapshot',unreadable)
+    asyncio.run(obj._webmon_execute_structural(item,stream,plan))
+    assert obj.server.state.webmon_structural_recovery
+    assert 'Restore it or contact support' in obj.server.state.webmon_structural_message
+    assert 'Select Recover structural jobs' not in obj.server.state.webmon_structural_message
+
+
+@pytest.mark.parametrize('fit_count',[0,1])
+def test_partial_or_failed_structural_portfolio_points_to_individual_job_reasons(tmp_path,monkeypatch,fit_count):
+    obj,_=view(tmp_path);asyncio.run(obj.webmon_adopt_structural_plan());plan=obj._webmon_structural_plan
+    stream=obj._new_structural_stream();item=stream.capture();plot=tmp_path/'view.json';plot.write_text('{}')
+    rows=[dict(candidate='failed',name='Failed model',state='failed',reason='Instrument profile mismatch',revision=item['revision'])]
+    if fit_count:
+        rows.append(dict(candidate='ok',name='Checked model',state='verified_point_fit',revision=item['revision'],rwp=2.,
+            result=dict(view=str(plot))))
+    async def outcomes(*args,on_progress,**kwargs):on_progress(copy.deepcopy(rows));return rows
+    monkeypatch.setattr(structural_ui,'analyse_snapshot',outcomes)
+    asyncio.run(obj._webmon_execute_structural(item,stream,plan))
+    s=obj.server.state
+    assert s.webmon_calculation_status==('Completed' if fit_count else 'Failed')
+    assert f'{fit_count} / {len(rows)} checked point fits' in s.webmon_structural_message
+    assert '1 model(s) did not produce a checked fit' in s.webmon_structural_message
+    assert 'View job messages' in s.webmon_structural_message
+    assert 'Failed model: Instrument profile mismatch' in s.webmon_structural_message
+    assert s.webmon_structural_rows[0]['reason']=='Instrument profile mismatch'
 
 
 def test_structural_plot_uses_native_calibration_and_rejects_changed_display_artifact(tmp_path):

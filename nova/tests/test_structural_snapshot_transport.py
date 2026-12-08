@@ -113,6 +113,74 @@ def test_finished_snapshot_with_uncollected_result_recovers_the_same_galaxy_job(
     assert json.loads((folder/'progress.json').read_text())['terminal']==1
 
 
+def test_lost_primary_ledger_and_unconfirmed_ack_never_submit_a_second_job(remote,tmp_path,monkeypatch):
+    from radar_pd_nova.webmon.structural_stream import analyse_snapshot
+    from radar_pd_nova.webmon.stream import ReviewRequired
+    runtime,service,source=remote;root,payload,_=captured(tmp_path,source)
+    folder=root/'revision';folder.mkdir()
+    item=dict(payloads=[payload],revision=payload['revision'],receipt=payload['receipt'],
+        captured_monotonic=time.monotonic(),folder=str(folder))
+    adapter=StructuralSnapshotRuntime(runtime);service.lose_ack=True
+    with pytest.raises(ReviewRequired,match='unresolved'):
+        asyncio.run(analyse_snapshot(adapter,item,root,source=source,poll_seconds=.001))
+    saved=json.loads(next(folder.glob('handle-*.json')).read_text());key=saved['key']
+    assert len(service.submissions)==1 and saved['job'] is None
+    (root/'native-dispatches'/(key+'.json')).unlink()
+    runtime.state['dispatches'].clear()
+    monkeypatch.setattr(runtime,'find_dispatch',lambda key:None)
+    monkeypatch.setattr(runtime,'_submit',lambda *a,**k:pytest.fail('Recovery must never submit a new fit'))
+    with pytest.raises(ReviewRequired,match='unresolved'):
+        asyncio.run(analyse_snapshot(adapter,item,root,source=source,poll_seconds=.001))
+    row=json.loads((folder/'progress.json').read_text())['rows'][0]
+    assert len(service.submissions)==1 and row['state']=='needs_recovery'
+    assert 'no duplicate was submitted' in row['reason']
+
+
+def test_missing_primary_ledger_can_recover_an_acknowledged_finished_job(remote,tmp_path,monkeypatch):
+    from radar_pd_nova.webmon.structural_stream import analyse_snapshot
+    from radar_pd_nova.webmon.stream import ReviewRequired
+    runtime,service,source=remote;root,payload,_=captured(tmp_path,source)
+    folder=root/'revision';folder.mkdir()
+    item=dict(payloads=[payload],revision=payload['revision'],receipt=payload['receipt'],
+        captured_monotonic=time.monotonic(),folder=str(folder))
+    adapter=StructuralSnapshotRuntime(runtime);collections=[]
+    def collect(handle,directory):
+        collections.append(handle['key'])
+        if len(collections)==1:raise OSError('Result download interrupted')
+        return dict(result=dict(metrics=dict(rwp_native=2.))),1.
+    monkeypatch.setattr(adapter,'collect',collect)
+    with pytest.raises(ReviewRequired,match='unresolved'):
+        asyncio.run(analyse_snapshot(adapter,item,root,source=source,poll_seconds=.001))
+    saved=json.loads(next(folder.glob('handle-*.json')).read_text());key=saved['key']
+    (root/'native-dispatches'/(key+'.json')).unlink()
+    runtime.state['dispatches'].clear()
+    monkeypatch.setattr(runtime,'_submit',lambda *a,**k:pytest.fail('Recovery must never submit a new fit'))
+    rows=asyncio.run(analyse_snapshot(adapter,item,root,source=source,poll_seconds=.001))
+    assert len(service.submissions)==1 and collections==[key,key]
+    assert rows[0]['state']=='verified_point_fit'
+
+
+def test_changed_snapshot_scope_blocks_saved_job_recovery_without_a_new_post(remote,tmp_path,monkeypatch):
+    from radar_pd_nova.webmon.structural_stream import analyse_snapshot
+    from radar_pd_nova.webmon.stream import ReviewRequired
+    runtime,service,source=remote;root,payload,_=captured(tmp_path,source)
+    folder=root/'revision';folder.mkdir()
+    item=dict(payloads=[payload],revision=payload['revision'],receipt=payload['receipt'],
+        captured_monotonic=time.monotonic(),folder=str(folder))
+    adapter=StructuralSnapshotRuntime(runtime)
+    def interrupted(*args):raise OSError('Result download interrupted')
+    monkeypatch.setattr(adapter,'collect',interrupted)
+    with pytest.raises(ReviewRequired,match='unresolved'):
+        asyncio.run(analyse_snapshot(adapter,item,root,source=source,poll_seconds=.001))
+    item['payloads'][0]['destination']=str(root/'different-output')
+    monkeypatch.setattr(runtime,'_submit',lambda *a,**k:pytest.fail('Changed scope must not submit a new fit'))
+    with pytest.raises(ReviewRequired,match='unresolved'):
+        asyncio.run(analyse_snapshot(adapter,item,root,source=source,poll_seconds=.001))
+    row=json.loads((folder/'progress.json').read_text())['rows'][0]
+    assert len(service.submissions)==1 and row['recovery_blocked']
+    assert 'different captured inputs' in row['reason']
+
+
 def test_structural_native_dispatch_uses_the_existing_shared_model_input_layout(remote,tmp_path):
     from gpx_recipe.symmetry.compiler import prepare_shared_inputs,compile_shared_job
     from gpx_recipe.symmetry.contracts import trial_id

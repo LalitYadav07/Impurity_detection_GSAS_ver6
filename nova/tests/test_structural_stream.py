@@ -128,6 +128,92 @@ def test_uncertain_dispatch_stops_the_snapshot_queue_without_automatic_retry(tmp
     assert len(events)==1
     saved=json.loads((Path(item['folder'])/'progress.json').read_text())
     assert saved['rows'][0]['state']=='needs_recovery' and saved['terminal']==0
+    assert 'acknowledgment is unknown' in saved['rows'][0]['reason']
+    assert saved['rows'][0]['dispatch_key']
+
+
+def test_unreadable_saved_dispatch_never_becomes_a_failed_fit_or_an_automatic_retry(tmp_path):
+    stream,_,source=setup(tmp_path);item=stream.capture();adapter,events,_=adapter_for(stream)
+    def submit(payload,root,**kwargs):
+        handle=dict(key='a'*24,submission_started=True)
+        kwargs['on_intent'](handle);events.append(handle['key'])
+        next(Path(item['folder']).glob('handle-*.json')).write_text('{broken')
+        raise TimeoutError('Acknowledgment was interrupted')
+    adapter.submit=submit
+    with pytest.raises(ReviewRequired,match='unresolved'):
+        asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,poll_seconds=.001))
+    saved=json.loads((Path(item['folder'])/'progress.json').read_text())
+    row=saved['rows'][0]
+    assert events==['a'*24] and saved['terminal']==0 and row['state']=='needs_recovery'
+    assert row['dispatch_key']=='a'*24 and 'job status is unknown' in row['reason']
+    assert 'contact support' in row['reason'] and row['recovery_blocked']
+    with pytest.raises(ReviewRequired,match='unresolved'):
+        asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,poll_seconds=.001))
+    recovered=json.loads((Path(item['folder'])/'progress.json').read_text())['rows'][0]
+    assert events==['a'*24] and recovered['recovery_blocked'] and recovered['state']=='needs_recovery'
+
+
+def test_ambiguous_saved_dispatch_flag_does_not_authorize_resubmission(tmp_path):
+    stream,_,source=setup(tmp_path);item=stream.capture();adapter,events,_=adapter_for(stream,failure='uncertain')
+    with pytest.raises(ReviewRequired,match='unresolved'):
+        asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,poll_seconds=.001))
+    path=next(Path(item['folder']).glob('handle-*.json'));handle=json.loads(path.read_text())
+    handle['submission_started']=False;write_json(path,handle)
+    with pytest.raises(ReviewRequired,match='unresolved'):
+        asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,poll_seconds=.001))
+    row=json.loads((Path(item['folder'])/'progress.json').read_text())['rows'][0]
+    assert len(events)==1 and row['state']=='needs_recovery' and row['recovery_blocked']
+    assert 'does not establish' in row['reason']
+
+
+def test_unknown_status_retains_the_backend_explanation_and_dispatch_key(tmp_path):
+    stream,_,source=setup(tmp_path);item=stream.capture();adapter,events,_=adapter_for(stream)
+    def submit(payload,root,**kwargs):
+        handle=dict(key='b'*24,submission_started=True,job=None)
+        kwargs['on_intent'](handle);events.append(handle['key']);return handle
+    def poll(handle):
+        return dict(state='needs_recovery',handle=handle,message='No acknowledged job was found; no duplicate was submitted.')
+    adapter.submit=submit;adapter.poll=poll
+    with pytest.raises(ReviewRequired,match='unresolved'):
+        asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,poll_seconds=.001))
+    row=json.loads((Path(item['folder'])/'progress.json').read_text())['rows'][0]
+    assert events==['b'*24] and row['dispatch_key']=='b'*24 and 'galaxy_job_id' not in row
+    assert 'no duplicate was submitted' in row['reason'] and 'Recover the saved dispatch' in row['reason']
+
+
+def test_lost_status_connection_keeps_the_known_galaxy_job_id(tmp_path):
+    stream,_,source=setup(tmp_path);item=stream.capture();adapter,events,_=adapter_for(stream)
+    def submit(payload,root,**kwargs):
+        handle=dict(key='c'*24,submission_started=True,job=dict(galaxy_job_id='test-job-1'))
+        kwargs['on_intent'](handle);events.append(handle['key']);return handle
+    def poll(handle):raise OSError('Status request interrupted')
+    adapter.submit=submit;adapter.poll=poll
+    with pytest.raises(ReviewRequired,match='unresolved'):
+        asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,poll_seconds=.001))
+    row=json.loads((Path(item['folder'])/'progress.json').read_text())['rows'][0]
+    assert events==['c'*24] and row['galaxy_job_id']=='test-job-1'
+    assert row['state']=='needs_recovery' and 'Status request interrupted' in row['reason']
+
+
+def test_failed_handle_save_keeps_the_newly_acknowledged_job_for_recovery(tmp_path,monkeypatch):
+    from radar_pd_nova.webmon import structural_stream
+    stream,_,source=setup(tmp_path);item=stream.capture();adapter,events,_=adapter_for(stream)
+    original=structural_stream.write_json
+    def interrupted(path,value):
+        if Path(path).name.startswith('handle-') and value.get('job'):
+            raise OSError('Dispatch copy could not be saved')
+        return original(path,value)
+    monkeypatch.setattr(structural_stream,'write_json',interrupted)
+    def submit(payload,root,**kwargs):
+        intent=dict(key='d'*24,submission_started=True,job=None)
+        kwargs['on_intent'](intent);events.append(intent['key'])
+        return dict(intent,job=dict(galaxy_job_id='test-job-2'))
+    adapter.submit=submit
+    with pytest.raises(ReviewRequired,match='unresolved'):
+        asyncio.run(analyse_snapshot(adapter,item,stream.root,source=source,poll_seconds=.001))
+    row=json.loads((Path(item['folder'])/'progress.json').read_text())['rows'][0]
+    assert events==['d'*24] and row['state']=='needs_recovery'
+    assert row['galaxy_job_id']=='test-job-2' and 'Dispatch copy could not be saved' in row['reason']
 
 
 def test_pause_before_admission_never_submits_any_structural_job(tmp_path):

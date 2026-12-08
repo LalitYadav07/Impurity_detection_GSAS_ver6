@@ -4,6 +4,7 @@ No acquisition polling or independent job queue lives here. Model Campaign
 owns dispatch, uncertain-ack recovery, allocation and native job collection.
 """
 from pathlib import Path
+import copy
 import json
 import math
 
@@ -41,6 +42,10 @@ def checked_ranking(result,handle,root,payload,job,protocol,expected_output):
     return result
 
 
+class StructuralRecoveryBlocked(ValueError):
+    """The saved job cannot be safely bound to the current snapshot."""
+
+
 class StructuralSnapshotRuntime:
     def __init__(self,model_runtime):
         self.runtime=model_runtime
@@ -48,6 +53,19 @@ class StructuralSnapshotRuntime:
     def submit(self,payload,root,*,source,timeout=600,cancel=None,on_intent=None):
         return self.runtime.submit_native('structural-snapshot',payload,root,source=source,
             timeout=timeout,cancel=cancel,on_intent=on_intent)
+
+    def recover(self,handle,payload,root,*,source,timeout=600):
+        """Bind a saved handle to this exact request without submitting work."""
+        from ..native_operations import capture,validate_handle
+        try:
+            checked=validate_handle(self.runtime,copy.deepcopy(handle))
+            expected,_=capture(self.runtime,'structural-snapshot',payload,Path(root).resolve(),
+                source=source,timeout=timeout)
+        except (OSError,ValueError) as exc:
+            raise StructuralRecoveryBlocked('The saved structural dispatch or its input scope cannot be verified: '+str(exc)) from exc
+        if checked['identity']!=expected['identity'] or checked['key']!=expected['key']:
+            raise StructuralRecoveryBlocked('The saved structural job belongs to different captured inputs or a different snapshot revision.')
+        return checked
 
     def has_prepared_ranking(self,payload):
         job,protocol,_=reviewed_job(payload['directory'])
