@@ -454,10 +454,17 @@ def condition_scope(scan):
 def _conditions(scan, settings=None):
     from .scan_conditions import qualified_metadata
     metadata = qualified_metadata(scan.get("metadata") or {})
-    packet = metadata.get("conditions") or {}
+    packet = metadata.get("conditions")
+    if packet is None:
+        packet = {}
+    if not isinstance(packet, dict):
+        return {}
+    channels = packet.get("channels", [])
+    if not isinstance(channels, list) or any(not isinstance(c, dict) for c in channels):
+        return {}
     result = {}
     bindings = settings.condition_bindings.get(condition_scope(scan), {}) if settings else {}
-    for channel in packet.get("channels", []):
+    for channel in channels:
         quantity = channel.get("quantity")
         selected = bindings.get(quantity)
         if channel.get("role") != "measured" or (selected and selected != channel.get("channel")):
@@ -468,14 +475,16 @@ def _conditions(scan, settings=None):
             channel.get("status") == "needs_mapping"
             and selected == channel.get("channel")
             and channel.get("statistic") == "time_weighted_step_hold"
-            and channel.get("coverage_fraction", 0) >= 0.95
+            and type(channel.get("coverage_fraction")) in (int, float)
+            and math.isfinite(channel["coverage_fraction"])
+            and channel["coverage_fraction"] >= 0.95
         ):
             result[quantity] = {
                 **channel,
                 "status": "recorded",
                 "specimen_mapping": "explicit user-verified device binding",
             }
-    declared = {c.get("quantity") for c in packet.get("channels", [])}
+    declared = {c.get("quantity") for c in channels}
     for quantity in ["temperature", "magnetic_field", "voltage", "pressure", "gas_flow"]:
         legacy = metadata.get(quantity)
         if (

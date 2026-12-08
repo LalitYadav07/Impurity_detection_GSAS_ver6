@@ -44,6 +44,9 @@ from .transition_tracking_plot import (
 def _conditions(scan, settings=None):
     """Display reviewed run mappings without changing recorded inference inputs."""
     result = _recorded_conditions(scan, settings)
+    from .custom_condition_projection import project_readbacks
+    custom, _ = project_readbacks(scan, existing_conditions=result)
+    result.update(custom)
     for quantity, mapped in (scan.get("axis_overrides") or {}).items():
         if (quantity in {"temperature", "magnetic_field", "voltage", "pressure", "gas_flow"}
                 and isinstance(mapped, dict) and mapped.get("reviewed_mapping") is True
@@ -135,6 +138,7 @@ class TransitionTrackingMixin:
         self._transition_report = {"records": [], "groups": []}
         self._transition_scans = {}
         self._transition_signature = None
+        self._custom_condition_generation = getattr(self, "_custom_condition_generation", 0) + 1
         self._transition_task = None
         self._transition_generation = getattr(self, "_transition_generation", 0) + 1
         self._transition_watch_scope = None
@@ -231,6 +235,14 @@ class TransitionTrackingMixin:
             "transition_binding_options": [],
             "transition_binding_confirmed": False,
             "transition_binding_notice": "",
+            "transition_custom_enabled": False,
+            "transition_custom_channel": "",
+            "transition_custom_quantity": "magnetic_field",
+            "transition_custom_role": "",
+            "transition_custom_role_confirmed": False,
+            "transition_custom_device_confirmed": False,
+            "transition_custom_busy": False,
+            "transition_custom_notice": "",
             "transition_dialog": False,
             "transition_dialog_kind": "profile",
             "transition_dialog_figure": {"data": [], "layout": {}},
@@ -688,6 +700,56 @@ class TransitionTrackingMixin:
                             v_if="transition_binding_notice",
                             classes="radar-section-help",
                         )
+                        with html.Div(v_if="transition_custom_enabled", classes="mt-3"):
+                            html.P(
+                                "Reads one named channel for the selected scan and checks run identity, recorded units, and time coverage. Confirm the specimen/device connection before a value is treated as measured; a setpoint is kept separately.",
+                                classes="radar-section-help",
+                            )
+                            vuetify.VTextField(
+                                label="Exact DASlog channel name (no path)",
+                                v_model=("transition_custom_channel",),
+                                density="compact", variant="outlined", hide_details=True,
+                            )
+                            vuetify.VSelect(
+                                label="Condition quantity",
+                                v_model=("transition_custom_quantity",),
+                                items=([{"title":"Temperature","value":"temperature"},
+                                    {"title":"Magnetic field","value":"magnetic_field"},
+                                    {"title":"Voltage","value":"voltage"},
+                                    {"title":"Pressure","value":"pressure"},
+                                    {"title":"Gas flow","value":"gas_flow"}],),
+                                density="compact", variant="outlined", hide_details=True,
+                            )
+                            vuetify.VSelect(
+                                label="Classify this exact channel",
+                                v_model=("transition_custom_role",),
+                                items=([{"title":"Measured readback","value":"measured"},
+                                    {"title":"Requested value / setpoint","value":"requested"}],),
+                                density="compact", variant="outlined", hide_details=True,
+                            )
+                            vuetify.VCheckbox(
+                                label="I reviewed this channel as a measured readback",
+                                v_model=("transition_custom_role_confirmed",),
+                                v_if="transition_custom_role === 'measured'",
+                                density="compact", hide_details=True,
+                            )
+                            vuetify.VCheckbox(
+                                label="I verified this device measured this specimen",
+                                v_model=("transition_custom_device_confirmed",),
+                                v_if="transition_custom_role === 'measured'",
+                                density="compact", hide_details=True,
+                            )
+                            vuetify.VBtn(
+                                "Read and save for this run",
+                                variant="outlined", size="small",
+                                disabled=("!transition_custom_channel || !transition_custom_role || transition_custom_busy || (transition_custom_role === 'measured' && (!transition_custom_role_confirmed || !transition_custom_device_confirmed))",),
+                                click=self.read_custom_transition_condition,
+                            )
+                        html.P(
+                            "{{ transition_custom_notice }}",
+                            v_if="transition_custom_notice",
+                            classes="radar-section-help",
+                        )
                         vuetify.VBtn(
                             "Download experiment tracking report",
                             variant="text",
@@ -864,7 +926,16 @@ class TransitionTrackingMixin:
                     signature = [st.st_size, st.st_mtime_ns]
                 except OSError:
                     signature = "unavailable"
-            signatures.append([row, signature])
+            metadata = row.get("metadata") or {}
+            raw_signature = None
+            custom_receipts = metadata.get("custom_condition_readbacks")
+            if isinstance(custom_receipts, dict) and custom_receipts and metadata.get("nexus_path"):
+                try:
+                    raw_stat = Path(metadata["nexus_path"]).stat()
+                    raw_signature = [raw_stat.st_size, raw_stat.st_mtime_ns]
+                except OSError:
+                    raw_signature = "unavailable"
+            signatures.append([row, signature, raw_signature])
         policy = BoundaryPolicy.restore(self.server.state.transition_policy)
         signature = digest([scope, signatures, policy.fingerprint])
         if signature == self._transition_signature:
@@ -965,6 +1036,20 @@ class TransitionTrackingMixin:
 
     def _apply_transition_tracking(self, report, scans, signature):
         state = self.server.state
+        from .custom_condition_projection import project_readbacks
+        settings = InterpretationSettings.model_validate(state.scan_interpretation)
+        by_run = {str(scan.get("run_id")): scan for scan in scans}
+        for record in report.get("records", []):
+            scan = by_run.get(str(record.get("run_id")))
+            if scan:
+                receipts = ((scan.get("metadata") or {}).get("custom_condition_readbacks") or {})
+                if receipts:
+                    record["custom_condition_readbacks"] = receipts
+                projected, notice = project_readbacks(scan, existing_conditions=_recorded_conditions(scan, settings))
+                if projected:
+                    record["custom_conditions"] = list(projected.values())
+                if notice:
+                    record.setdefault("notices", []).append(notice)
         previous_policy = self._transition_report.get("policy_sha256")
         previous = [
             (r["run_id"], r.get("pattern_sha256"))
@@ -1127,6 +1212,9 @@ class TransitionTrackingMixin:
         state.transition_binding = ""
         state.transition_binding_confirmed = False
         self._transition_binding_candidates = {}
+        state.transition_custom_enabled = False
+        state.transition_custom_busy = False
+        state.transition_custom_notice = str(exc)
         self._transition_map_ids = []
         if state.transition_dialog:
             self._update_transition_dialog()
@@ -1179,6 +1267,13 @@ class TransitionTrackingMixin:
             state.transition_binding = ""
             state.transition_binding_confirmed = False
             self._transition_binding_candidates = {}
+            state.transition_custom_enabled = False
+            state.transition_custom_channel = ""
+            state.transition_custom_role = ""
+            state.transition_custom_role_confirmed = False
+            state.transition_custom_device_confirmed = False
+            state.transition_custom_busy = False
+            state.transition_custom_notice = ""
             state.transition_region_options = [
                 {"title": "Full pattern", "value": "full"}
             ]
@@ -1476,6 +1571,7 @@ class TransitionTrackingMixin:
                 current.notices
                 + self._transition_report.get("qualifications", [])
                 + (pair or {}).get("qualifications", [])
+                + (selected.get("notices") or [])
             )
             peers = [
                 scan_label(self._transition_scans[r["run_id"]])
@@ -1982,6 +2078,7 @@ class TransitionTrackingMixin:
             and str(scan.get("run_id")) in getattr(controller.state, "completed", {})
         )
         self._transition_condition_options(scan)
+        self._refresh_custom_condition_controls(scan)
 
     def _transition_condition_options(self, scan):
         """Expose only complete readbacks that can support an explicit mapping."""
@@ -2013,6 +2110,256 @@ class TransitionTrackingMixin:
             state.transition_binding_confirmed = False
             state.transition_binding_notice = ""
             self._transition_binding_scope = scope
+
+    def _custom_condition_context(self, scan):
+        """Resolve one selected controller-owned run to its canonical raw source."""
+        if not str(getattr(self, "_post_analysis_scope", "")).startswith("watch:"):
+            raise ValueError("Select a run from a live POWGEN/NOMAD watch")
+        controller = getattr(self, "_powgen_controller", None)
+        if controller is None:
+            raise ValueError("The selected run has no active watch owner")
+        run_id = str(scan.get("run_id") or "")
+        run = next((phase.get(run_id) for name in ("discovered", "submitted", "completed", "failed")
+                    if (phase := getattr(controller.state, name, None)) and phase.get(run_id)), None)
+        if run is None or run.run_id != run_id:
+            raise ValueError("The selected scan is not owned by this watch")
+        instrument = str(run.instrument)
+        if instrument not in {"PG3", "NOM"} or scan.get("instrument") != instrument:
+            raise ValueError("Custom readbacks support selected POWGEN and NOMAD scans only")
+        ipts = str(getattr(controller.settings, "ipts", "")).upper()
+        if not ipts or scan.get("ipts") != ipts:
+            raise ValueError("Selected scan IPTS does not match its watch owner")
+        if int(scan.get("run_number") or 0) != int(run.run_number):
+            raise ValueError("Selected scan run number no longer matches its watch owner")
+        if str(scan.get("source_path") or "") != str(run.source_path):
+            raise ValueError("Selected reduced source changed; refresh the watch before reading conditions")
+        metadata = dict(run.scan_metadata or {})
+        row_metadata = scan.get("metadata") or {}
+        if not isinstance(row_metadata, dict):
+            raise ValueError("Selected scan metadata is malformed; refresh the watch")
+        if metadata.get("product_kind") == "sum" or getattr(run, "product_id", None) and str(run.product_id).startswith("SUM_"):
+            raise ValueError("A summed NOMAD product has no single continuous NeXus acquisition")
+        if metadata.get("source_revision_warning"):
+            raise ValueError("The selected source revision needs review before reading conditions")
+        if metadata.get("product_metadata_error"):
+            raise ValueError("The selected product's acquisition metadata is unavailable; review the product before reading conditions")
+        if instrument == "NOM" and (str(getattr(run, "product_id", "") or "").startswith("SLICE_")
+                or metadata.get("product_kind") == "slice"):
+            raise ValueError(
+                "Custom readbacks are unavailable for NOMAD slices until their processed-source revision and window can be verified"
+            )
+        if metadata.get("identity_status") != "resolved" or not metadata.get("sample_id"):
+            raise ValueError("Selected run has no resolved, conflict-free sample identity")
+        if metadata.get("sample_id") != row_metadata.get("sample_id"):
+            raise ValueError("Selected scan sample identity changed; refresh the watch")
+        if (metadata.get("start_time") != row_metadata.get("start_time")
+                or metadata.get("end_time") != row_metadata.get("end_time")
+                or metadata.get("nexus_path") != row_metadata.get("nexus_path")):
+            raise ValueError("Selected scan source window changed; refresh the watch")
+        from .powgen_metadata import powgen_nexus_path
+        if instrument == "PG3":
+            canonical = powgen_nexus_path(ipts, int(run.run_number))
+        else:
+            from .nomad_metadata import nomad_nexus_path
+            canonical = nomad_nexus_path(ipts, int(run.run_number))
+        try:
+            canonical = Path(canonical).resolve(strict=True)
+            recorded = Path(metadata.get("nexus_path") or "").resolve(strict=True)
+        except OSError as exc:
+            raise ValueError("The selected run's canonical NeXus source is unavailable") from exc
+        packet = metadata.get("conditions") or {}
+        if not isinstance(packet, dict):
+            raise ValueError("Selected scan condition metadata is malformed; refresh the watch")
+        packet_path = packet.get("source_path")
+        if not packet_path or Path(packet_path).resolve(strict=True) != canonical or recorded != canonical:
+            raise ValueError("Condition source path does not match this run's canonical NeXus file")
+        source_stat = packet.get("source_stat") or {}
+        try:
+            stat = canonical.stat()
+        except OSError as exc:
+            raise ValueError("The selected NeXus source is unavailable") from exc
+        expected = {"bytes": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+        if source_stat != expected:
+            raise ValueError("The selected NeXus source changed since metadata extraction; refresh the watch")
+        window = packet.get("acquisition_window")
+        if (not isinstance(window, dict) or set(window) != {"start", "end"}
+                or window.get("start") != metadata.get("start_time")
+                or window.get("end") != metadata.get("end_time")):
+            raise ValueError("The recorded condition window does not match this selected run")
+        row_packet = row_metadata.get("conditions") or {}
+        if not isinstance(row_packet, dict) or row_packet.get("metadata_sha256") != packet.get("metadata_sha256"):
+            raise ValueError("Selected condition receipt changed; refresh the watch")
+        return {"controller": controller, "run": run, "run_id": run_id, "instrument": instrument,
+            "ipts": ipts, "run_number": int(run.run_number), "sample_id": metadata["sample_id"],
+            "path": canonical, "source_stat": expected, "window": dict(window),
+            "metadata": metadata, "packet_sha256": packet.get("metadata_sha256")}
+
+    def _refresh_custom_condition_controls(self, scan):
+        state = self.server.state
+        try:
+            context = self._custom_condition_context(scan)
+        except (OSError, ValueError, TypeError) as exc:
+            state.transition_custom_enabled = False
+            state.transition_custom_notice = str(exc)
+            self._custom_condition_scope = None
+            state.transition_custom_channel = ""
+            state.transition_custom_role = ""
+            state.transition_custom_role_confirmed = False
+            state.transition_custom_device_confirmed = False
+            return
+        state.transition_custom_enabled = True
+        scope = (context["run_id"], str(context["path"]), context["packet_sha256"])
+        if scope != getattr(self, "_custom_condition_scope", None):
+            state.transition_custom_channel = ""
+            state.transition_custom_role = ""
+            state.transition_custom_role_confirmed = False
+            state.transition_custom_device_confirmed = False
+            state.transition_custom_notice = ""
+            self._custom_condition_scope = scope
+
+    async def read_custom_transition_condition(self, **_):
+        """Read one reviewed channel asynchronously and attach it to this run only."""
+        state = self.server.state
+        if state.transition_custom_busy:
+            return
+        request = object()
+        self._custom_condition_request = request
+        run_id = str(state.transition_selected or "")
+        owner = getattr(self, "_powgen_controller", None)
+        generation = self._custom_condition_generation
+        reading_notice = "Reading the selected run's bounded NeXus metadata..."
+        scan = self._transition_scans.get(run_id, {})
+        def publish_notice(message):
+            if (generation == self._custom_condition_generation
+                    and str(state.transition_selected) == run_id
+                    and owner is getattr(self, "_powgen_controller", None)):
+                state.transition_custom_notice = message
+            else:
+                if state.transition_custom_notice == reading_notice:
+                    state.transition_custom_notice = ""
+                state.notice = f"Run {run_id or 'unknown'}: {message}"
+        try:
+            context = self._custom_condition_context(scan)
+            channel = str(state.transition_custom_channel or "")
+            quantity = str(state.transition_custom_quantity or "")
+            role = str(state.transition_custom_role or "")
+            role_reviewed = state.transition_custom_role_confirmed is True
+            device_reviewed = state.transition_custom_device_confirmed is True
+            if not channel or role not in {"measured", "requested"}:
+                raise ValueError("Enter one channel and explicitly classify it as measured or requested")
+            if role == "measured" and not (role_reviewed and device_reviewed):
+                raise ValueError("Review the measured role and specimen/device connection before reading")
+            input_snapshot = (context["run_id"], channel, quantity, role, role_reviewed,
+                              device_reviewed, context["packet_sha256"], context["source_stat"], context["window"])
+            selection_generation = self._custom_condition_generation
+            state.transition_custom_busy = True
+            state.transition_custom_notice = reading_notice
+            state.flush()
+
+            def read():
+                from .powgen_metadata import read_powgen_sample_identity
+                from .custom_condition_readback import read_custom_condition_readback
+                from .custom_condition_projection import attach_embedded_identity
+                raw_identity = read_powgen_sample_identity(
+                    context["ipts"], context["run_number"], nexus_path=context["path"],
+                    instrument=context["instrument"],
+                )
+                expected_instrument = {"PG3": {"PG3", "POWGEN"}, "NOM": {"NOM", "NOMAD"}}[context["instrument"]]
+                embedded_instrument = str(raw_identity.get("embedded_instrument") or "").upper()
+                if (str(raw_identity.get("embedded_run_number") or "") != str(context["run_number"])
+                        or str(raw_identity.get("embedded_ipts") or "").upper() != context["ipts"]
+                        or embedded_instrument not in expected_instrument
+                        or raw_identity.get("identity_status") != "resolved"
+                        or raw_identity.get("sample_id") != context["sample_id"]):
+                    raise ValueError("Raw NeXus identity is missing or does not match the selected run, IPTS and sample")
+                receipt = read_custom_condition_readback(
+                    context["path"], quantity=quantity, channel=channel, role=role,
+                    instrument=context["instrument"], ipts=context["ipts"],
+                    run_id=context["run_id"], sample_id=context["sample_id"],
+                    acquisition_window=context["window"], expected_source_stat=context["source_stat"],
+                    role_reviewed=role_reviewed, specimen_device_reviewed=device_reviewed,
+                )
+                return attach_embedded_identity(receipt, raw_identity)
+
+            receipt = await asyncio.to_thread(read)
+            current = self._transition_scans.get(context["run_id"], {})
+            current_context = self._custom_condition_context(current)
+            current_inputs = (str(state.transition_selected), str(state.transition_custom_channel or ""),
+                str(state.transition_custom_quantity or ""), str(state.transition_custom_role or ""),
+                state.transition_custom_role_confirmed is True,
+                state.transition_custom_device_confirmed is True)
+            current_snapshot = (current_context["run_id"], current_inputs[1], current_inputs[2],
+                current_inputs[3], current_inputs[4], current_inputs[5], current_context["packet_sha256"],
+                current_context["source_stat"], current_context["window"])
+            if (current_inputs[0] != context["run_id"] or current_snapshot != input_snapshot
+                    or selection_generation != self._custom_condition_generation):
+                raise ValueError("Selected run, channel, role, or acquisition metadata changed during read; submit again")
+            if receipt["role"] == "measured" and not receipt["observation"].get("eligible"):
+                observation = receipt["observation"]
+                raise ValueError(
+                    f"Readback is not eligible: {observation.get('status')} · "
+                    f"{observation.get('source_unit') or 'unit missing'} · "
+                    f"coverage {observation.get('coverage_fraction', 0):.3g}"
+                )
+            # Resolve ownership again after the worker returns.  Runs are frozen
+            # records, and the watch can move one to another phase while the
+            # read is in flight; update only the currently owned record.
+            current_run = current_context["run"]
+            phase_matches = [getattr(context["controller"].state, name)
+                for name in ("discovered", "submitted", "completed", "failed")
+                if context["run_id"] in getattr(context["controller"].state, name)
+                and getattr(context["controller"].state, name)[context["run_id"]] is current_run]
+            if len(phase_matches) != 1:
+                raise ValueError("Selected run changed watch phase or ownership during read; submit again")
+            metadata = dict(current_run.scan_metadata or {})
+            stored = metadata.get("custom_condition_readbacks") or {}
+            if not isinstance(stored, dict):
+                raise ValueError("Existing custom readback metadata is malformed; refresh the watch before saving")
+            readbacks = dict(stored)
+            existing_scan = {**current, "metadata": metadata}
+            existing = _recorded_conditions(existing_scan, InterpretationSettings.model_validate(state.scan_interpretation))
+            if receipt["role"] == "measured" and quantity in existing:
+                raise ValueError(f"A qualified {quantity.replace('_', ' ')} channel already exists; custom value was not applied")
+            prior = readbacks.get(quantity)
+            if (receipt["role"] == "requested" and isinstance(prior, dict)
+                    and prior.get("role") == "measured"):
+                raise ValueError(
+                    f"A measured {quantity.replace('_', ' ')} receipt is already saved; "
+                    "the requested/setpoint inspection was not allowed to replace it"
+                )
+            readbacks[quantity] = receipt
+            metadata["custom_condition_readbacks"] = readbacks
+            updated_run = replace(current_run, scan_metadata=metadata)
+            # No await is allowed between the final owner check and this phase
+            # replacement, so a newer job/status record cannot be overwritten.
+            phase_matches[0][context["run_id"]] = updated_run
+            if context["run_id"] in self._transition_scans:
+                self._transition_scans[context["run_id"]]["metadata"] = metadata
+            notice = (
+                f"Saved {quantity.replace('_', ' ')} from {channel}; "
+                f"{receipt['observation'].get('source_unit') or 'unit missing'} → "
+                f"{receipt['observation'].get('unit') or 'unqualified'}, "
+                f"coverage {receipt['observation'].get('coverage_fraction', 0):.3g}. "
+                + ("Eligible for this run's plot." if receipt["role"] == "measured" else "Stored as requested; it will not be plotted as measured.")
+            )
+            self._checkpoint_transition_tracking()
+            self._refresh_transition_tracking(list(self._transition_scans.values()))
+            try:
+                await asyncio.to_thread(context["controller"].persist_state)
+            except Exception as exc:
+                message = (f"Readback for {context['run_id']} is attached in memory, "
+                           f"but the watch checkpoint could not be saved ({type(exc).__name__}). Check the Galaxy connection.")
+                publish_notice(message)
+                return
+            # Rendering/refresh may update other condition notices; keep this
+            # operation's result visible until the user changes selection.
+            publish_notice(notice)
+        except (OSError, ValueError, TypeError, KeyError, ImportError) as exc:
+            publish_notice(str(exc))
+        finally:
+            if getattr(self, "_custom_condition_request", None) is request:
+                state.transition_custom_busy = False
+            state.flush()
 
     def bind_transition_condition(self, **_):
         state = self.server.state
@@ -2105,6 +2452,8 @@ class TransitionTrackingMixin:
             return
         if not self._transition_cursor_applying:
             self._cancel_transition_cursor()
+        if value != self.server.state.transition_selected:
+            self._custom_condition_generation = getattr(self, "_custom_condition_generation", 0) + 1
         self.server.state.transition_selected = value
         self.server.state.transition_follow = value == ids[-1]
         self.server.state.transition_region = "full"

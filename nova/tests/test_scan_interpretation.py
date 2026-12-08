@@ -240,6 +240,14 @@ def test_legacy_summary_never_overrides_rejected_new_condition():
     assert not _conditions(a)
 
 
+@pytest.mark.parametrize("conditions", [[], ["invalid"], {"channels": ["invalid"]}])
+def test_malformed_conditions_never_crash_or_promote_legacy_values(conditions):
+    item = scan(1)
+    item["metadata"]["temperature"] = {"value": 400, "unit": "K"}
+    item["metadata"]["conditions"] = conditions
+    assert _conditions(item) == {}
+
+
 @pytest.mark.parametrize("change", ["sample", "bank", "profile", "family", "revision", "identity"])
 def test_context_boundaries_block_physical_comparison(change):
     a, b = scan(1), scan(2)

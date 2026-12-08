@@ -251,6 +251,14 @@ def read_powgen_sample_identity(ipts: str, run_number: int, *, nexus_path=None, 
                 row.update(time_scope="acquisition_window", seconds_from_start=scope["seconds_from_acquisition_start"][index])
             evidence.append(row)
     result = resolve_identity(evidence)
+    # Keep source identity fields explicit for callers that must qualify a
+    # measurement against the selected run, rather than assuming its path is
+    # sufficient provenance. Missing identifiers remain missing.
+    result.update(
+        embedded_run_number=values.get('/entry/run_number') or '',
+        embedded_ipts=values.get('/entry/experiment_identifier') or '',
+        embedded_instrument=values.get('/entry/instrument/name') or '',
+    )
     if result["identity_status"] == "conflict":
         details = []
         for field in _SAMPLE_ID_PATHS:
