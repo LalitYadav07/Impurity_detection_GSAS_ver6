@@ -2391,10 +2391,28 @@ def _set_histogram_scale(hist: Any, refine: bool) -> None:
 
 
 def _set_background_refine(hist: Any, refine: bool) -> None:
+    requested = bool(refine)
+    state = "enabled" if requested else "disabled"
+    histogram = getattr(hist, "name", "selected histogram")
     try:
-        hist.set_refinements({"Background": {"refine": bool(refine)}})
-    except Exception:
-        pass
+        hist.set_refinements({"Background": {"refine": requested}})
+        actual = hist.getHistEntryValue(["Background"])
+        if (
+            not isinstance(actual, (list, tuple))
+            or not actual
+            or not isinstance(actual[0], (list, tuple))
+            or len(actual[0]) < 2
+            or not isinstance(actual[0][1], (bool, np.bool_))
+        ):
+            raise ValueError("GSAS-II returned a malformed Background refine flag")
+        if bool(actual[0][1]) != requested:
+            raise ValueError(
+                f"GSAS-II retained refine={bool(actual[0][1])}, expected refine={requested}"
+            )
+    except Exception as exc:
+        raise RuntimeError(
+            f"Could not set background refinement for histogram {histogram} to {state}: {exc}"
+        ) from exc
 
 
 def _set_phase_hap_scale(phase: Any, hist: Any, value: Optional[float] = None, refine: bool = False) -> None:
