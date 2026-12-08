@@ -555,6 +555,23 @@ def test_inspected_profile_inventory_shows_present_missing_and_held_parameters()
     assert 'sig-3' not in rows
 
 
+@pytest.mark.parametrize('kind',['PNC','PXC','PNA','PXA','PNB','PXB'])
+def test_inspected_cw_profile_reports_native_keys_without_advertising_refinement(kind):
+    app=RefinementMixin();state=SimpleNamespace(rf_source='1')
+    app.server=SimpleNamespace(state=state);app._guided_source_changed=lambda:None
+    item=source('1');item['context']={'phases':[],'histograms':[{'key':'h0','name':'h','instrument':{
+        'Type':kind,'V':float('nan'),'W':25.,'X':0.,'Y':1.,'Z':2.,'SH/L':.002,'Lam':1.54}}]}
+    app._refinement_workspace=SimpleNamespace(state={'sources':{'1':item}})
+    app._refinement_sync_source();rows={row['parameter']:row for row in state.rf_context_profile_rows}
+    assert rows['W']['value']=='25.0' and 'not yet supported' in rows['W']['status']
+    assert 'Constant Gaussian variance' in rows['W']['meaning'] and 'centidegree²' in rows['W']['meaning']
+    assert rows['U']['value']=='Not present' and rows['V']['value']=='Invalid'
+    assert 'sig-0' not in rows and 'sig-3' not in rows
+    if kind.endswith(('A','B')):assert rows['alpha-0']['value']=='Not present'
+    if kind.endswith('B'):assert 'SH/L' not in rows
+    assert not any(row['status']=='Available for recipe review' for row in rows.values())
+
+
 def test_starting_result_warnings_stay_visible_and_clear_with_source():
     app=RefinementMixin();s=SimpleNamespace(rf_source='1');app.server=SimpleNamespace(state=s)
     warning='Measured signal unresolved under the supplied errors; small Rwp does not establish phase identification.'

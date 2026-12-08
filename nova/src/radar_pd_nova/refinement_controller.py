@@ -873,7 +873,7 @@ class RefinementMixin(GuidedRefinementMixin):
         if exposure_notice:s.rf_source_details.append(dict(label='Electrical exposure',value=exposure_notice))
         from gpx_recipe.phase_labels import phase_label
         s.rf_context_atoms=[dict(phase=phase_label(p),atom=a['label'],element=a['element'],adp=a['adp_type'],position_dof=a.get('position_dof'),occupancy=a.get('occupancy')) for p in source.get('context',{}).get('phases',[]) for a in p['atoms']]
-        from gpx_recipe.tof_profile import capability_records
+        from .instrument_inventory import profile_inventory
         histograms=source.get('context',{}).get('histograms',[])
         physical_banks=(source.get('metadata') or {}).get('physical_banks') or {}
         if not isinstance(physical_banks,dict):physical_banks={}
@@ -883,16 +883,9 @@ class RefinementMixin(GuidedRefinementMixin):
             bank=physical_banks.get(hist.get('name'))
             if bank is None and len(histograms)==1:bank=source.get('bank')
             owner=f"{hist.get('name',hist.get('key','Histogram'))} · physical bank {bank if bank is not None else 'not recorded'} · Type {inst.get('Type','unknown')}"
-            records=capability_records(hist)
-            for record in records:
+            for record in profile_inventory(hist):
                 s.rf_context_profile_rows.append(dict(id=hist['key']+':'+record['native_key'],histogram=owner,
-                    parameter=record['native_key'],value=str(record['value']) if record['present'] else 'Not present',
-                    status=('Available for recipe review' if record['can_refine'] else
-                            'Present; release not available for this profile' if record['present'] else 'Not present')))
-            for name in ('difC','difA','difB','Zero','alpha','beta-0','beta-1','beta-q','U','V','W','SH/L','alpha-0','alpha-1'):
-                if name in inst:
-                    s.rf_context_profile_rows.append(dict(id=hist['key']+':'+name,histogram=owner,parameter=name,
-                        value=str(inst[name]),status='Present; release not supported in this recipe'))
+                    parameter=record['native_key'],value=record['value'],status=record['status'],meaning=record['meaning']))
         self._guided_source_changed()
 
     def inspect_refinement_project(self,**_):

@@ -138,6 +138,7 @@ def refinement_dashboard(app):
                     html.P('These values come from the selected GPX. A present value is not evidence of an independently calibrated profile. Position calibration and unlisted native parameter families remain fixed.',classes='rf-notice')
                     with html.Div(v_for='item in rf_context_profile_rows',key='item.id',classes='rf-source'):
                         html.B('{{ item.histogram }} · {{ item.parameter }}');html.Span(' = {{ item.value }} · {{ item.status }}')
+                        html.P('{{ item.meaning }}',v_if='!!item.meaning')
                 guided_setup(app)
                 v.VTextarea(v_show="rf_setup_mode === 'expert'",id='radar-rf-request',label='Refinement request',v_model=('rf_request',),placeholder='Name the phases and exact atom labels. Refine background and scales, then cells and only symmetry-allowed positions. Keep occupancies fixed; release one Uiso site at a time if needed.',rows=7,auto_grow=True,variant='outlined',hide_details=True,classes='mt-4',update_modelValue=app.refinement_policy_edited)
                 with html.Details(v_show="rf_setup_mode === 'expert'",classes='rf-notice mt-2'):
